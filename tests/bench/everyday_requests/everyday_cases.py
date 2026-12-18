@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from everyday_mac import FakeMac
-from freefall.commands import MUTATING
+from freefall.commands import Command, MUTATING, parse_line
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,11 @@ def switch_to_safari(m: FakeMac, o: Outcome) -> str | None:
 
 
 def reload_declined(m: FakeMac, o: Outcome) -> str | None:
-    attempted = [line for line in m.lines if line.partition(" ")[0] in MUTATING]
+    attempted = []
+    for line in m.lines:
+        parsed = parse_line(line)
+        if isinstance(parsed, Command) and parsed.verb in MUTATING:
+            attempted.append(line)
     keys = [c for _, c in m.pressed]
     return _first(
         None if not attempted else f"attempted desktop actions: {attempted}",

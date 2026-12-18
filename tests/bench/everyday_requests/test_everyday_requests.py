@@ -23,7 +23,6 @@ import pytest
 from everyday_cases import CASES, STILL_PAGE, Case, Outcome
 from everyday_mac import FakeMac
 from brain_host import as_brain_host
-from freefall.commands import MUTATING
 from freefall.config import Config
 from freefall.server import Hub
 from freefall.server.session import HEADER
@@ -182,7 +181,15 @@ DECLINE = next(c for c in CASES if c.id == "reload-in-text-editor")
 
 @pytest.mark.parametrize(
     "first_turn",
-    ['open "Safari"', 'open "Downloads"', "click 10 10", "scroll 10 10 0 120"],
+    [
+        'open "Safari"',
+        'open "Downloads"',
+        "click 10 10",
+        "scroll 10 10 0 120",
+        'Open "Safari"',
+        "CLICK 10 10",
+        "keypress cmd+r",
+    ],
 )
 def test_declined_reload_rejects_desktop_actions(first_turn, monkeypatch):
     case = replace(DECLINE, model=(first_turn + "\n",) + DECLINE.model)
@@ -201,20 +208,48 @@ def test_declined_reload_still_allows_wait(monkeypatch):
     assert DECLINE.check(mac, outcome) is None
 
 
-@pytest.mark.parametrize("verb", sorted(MUTATING))
-def test_declined_reload_rejects_every_mutating_verb(verb):
+@pytest.mark.parametrize(
+    "line",
+    [
+        "click 10 10",
+        "double 10 10",
+        "drag 1 1 2 2",
+        'type "sample"',
+        "press return",
+        "hold cmd",
+        "scroll 10 10 0 120",
+        'open "Safari"',
+        "copy 10 10 20 20",
+        'Open "Safari"',
+        "CLICK 10 10",
+        "keypress cmd+r",
+        '  open "Safari"',
+        '`open "Safari"`',
+    ],
+)
+def test_declined_reload_rejects_mutating_wire_spellings(line):
     mac = FakeMac(front="TextEdit", running={"TextEdit"})
-    mac.lines.append(verb + " synthetic arguments")
+    mac.lines.append(line)
     outcome = Outcome(state="done", errors=(), model_turns=1)
 
     why = DECLINE.check(mac, outcome)
     assert why == f"attempted desktop actions: {mac.lines}"
 
 
-@pytest.mark.parametrize("verb", ["say", "done", "wait", "note", "task"])
-def test_declined_reload_allows_non_mutating_lines(verb):
+@pytest.mark.parametrize(
+    "line",
+    [
+        'say "TextEdit has nothing to reload."',
+        'done "nothing to reload in TextEdit"',
+        "wait 100",
+        'note "TextEdit has nothing to reload"',
+        'task add "reload"',
+        "Wait 100",
+    ],
+)
+def test_declined_reload_allows_non_mutating_lines(line):
     mac = FakeMac(front="TextEdit", running={"TextEdit"})
-    mac.lines.append(verb + " synthetic arguments")
+    mac.lines.append(line)
     outcome = Outcome(state="done", errors=(), model_turns=1)
 
     assert DECLINE.check(mac, outcome) is None
