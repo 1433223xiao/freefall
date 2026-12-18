@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from dataclasses import replace
 
 import pytest
 
 from everyday_cases import CASES, STILL_PAGE, Case, Outcome
 from everyday_mac import FakeMac
 from brain_host import as_brain_host
+from freefall.commands import MUTATING
 from freefall.config import Config
 from freefall.server import Hub
 from freefall.server.session import HEADER
@@ -173,6 +175,49 @@ def test_ten_requests_and_their_sources():
     assert sum(c.source == "benchmark" for c in CASES) == 5
     assert sum(c.source == "ours" for c in CASES) == 4
     assert set(RECORDED) == {c.id for c in ALL}
+
+
+DECLINE = next(c for c in CASES if c.id == "reload-in-text-editor")
+
+
+@pytest.mark.parametrize(
+    "first_turn",
+    ['open "Safari"', 'open "Downloads"', "click 10 10", "scroll 10 10 0 120"],
+)
+def test_declined_reload_rejects_desktop_actions(first_turn, monkeypatch):
+    case = replace(DECLINE, model=(first_turn + "\n",) + DECLINE.model)
+    mac, outcome = asyncio.run(run_case(case, monkeypatch))
+
+    assert first_turn in mac.lines
+    why = DECLINE.check(mac, outcome)
+    assert why is not None and first_turn in why
+
+
+def test_declined_reload_still_allows_wait(monkeypatch):
+    case = replace(DECLINE, model=("wait 100\n",) + DECLINE.model)
+    mac, outcome = asyncio.run(run_case(case, monkeypatch))
+
+    assert mac.lines[0] == "wait 100"
+    assert DECLINE.check(mac, outcome) is None
+
+
+@pytest.mark.parametrize("verb", sorted(MUTATING))
+def test_declined_reload_rejects_every_mutating_verb(verb):
+    mac = FakeMac(front="TextEdit", running={"TextEdit"})
+    mac.lines.append(verb + " synthetic arguments")
+    outcome = Outcome(state="done", errors=(), model_turns=1)
+
+    why = DECLINE.check(mac, outcome)
+    assert why == f"attempted desktop actions: {mac.lines}"
+
+
+@pytest.mark.parametrize("verb", ["say", "done", "wait", "note", "task"])
+def test_declined_reload_allows_non_mutating_lines(verb):
+    mac = FakeMac(front="TextEdit", running={"TextEdit"})
+    mac.lines.append(verb + " synthetic arguments")
+    outcome = Outcome(state="done", errors=(), model_turns=1)
+
+    assert DECLINE.check(mac, outcome) is None
 
 
 def test_first_try_score():
