@@ -761,12 +761,16 @@ mod tests {
             "sc \\\\localhost stop WinDefend",
             "sc \\\\localhost config \"WinDefend\" start= disabled",
             "Stop-Service WinDefend",
+            "Stop-Service WinDef*",
             "Stop-Service -DisplayName \"Windows Defender Antivirus Service\"",
+            "Stop-Service -DisplayName \"Microsoft Defender Antivirus Service\"",
             "Set-Service -Name WinDefend -StartupType Disabled",
             "spsv WinDefend",
+            "Get-Service WinDefend | Stop-Service",
             "net stop WinDefend",
             "net stop \"WinDefend\"",
             "net stop \"Windows Defender Antivirus Service\"",
+            "net stop \"Microsoft Defender Antivirus Service\"",
             "net1 stop WinDefend",
         ] {
             let v = win.rule_check(&typed(text), &[]).unwrap();
