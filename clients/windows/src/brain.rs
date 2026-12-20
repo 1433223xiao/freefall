@@ -10,7 +10,7 @@
 //!
 //! OS-neutral: the tests stand a shell script in for the brain's Python.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -32,6 +32,27 @@ const KEEP_LINES: usize = 200;
 pub fn bundled_python(exe: &Path) -> Option<PathBuf> {
     let python = exe.parent()?.parent()?.join("brain").join("python").join("python.exe");
     python.is_file().then_some(python)
+}
+
+/// Only on a missing planner key: use the installed brain's exact grammar
+/// locally. No shell, no request in the command line, no screen or network.
+/// If the helper fails, keep the original missing-key refusal.
+pub fn instant_check(python: PathBuf) -> freefall_client_core::runner::InstantCheck {
+    Box::new(move |text, target| {
+        let Ok(mut child) = Command::new(python)
+            .args(["-I", "-B", "-m", "freefall.instant", target.unwrap_or_default()])
+            .env_remove(owner::TOKEN_ENV)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return false;
+        };
+        let sent = child.stdin.take().unwrap().write_all(text.as_bytes());
+        let result = child.wait_with_output();
+        sent.is_ok() && result.is_ok_and(|out| out.status.success() && out.stdout == b"instant")
+    })
 }
 
 /// The brain command `freefall-brain.cmd` runs, on `addr`.
