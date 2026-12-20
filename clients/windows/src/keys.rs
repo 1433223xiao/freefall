@@ -360,12 +360,40 @@ fn common_suffix_bytes(a: &str, b: &str) -> usize {
     n
 }
 
-/// Whether `after` equals `before` with `expected` inserted at the caret (or
-/// replacing the pre-existing selection). Used after Drive typing (#939) so
-/// dropped or repeated characters report a failure instead of `ok=true`.
-pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -> bool {
+/// Result of comparing a focused field's text before and after Drive typing
+/// (#939). Distinguishes a definite mismatch from an inconclusive readback when
+/// UI Automation cannot report the pre-typing selection (`selection: None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadbackCheck {
+    /// `after` matches `before` with `expected` inserted at the caret or
+    /// replacing the pre-existing selection.
+    Arrived,
+    /// Selection was unavailable (`selection: None`) and `after` still equals
+    /// `before`, which already contains `expected`: replacing that selected
+    /// span with itself cannot be told apart from dropped input.
+    Inconclusive,
+    /// `after` cannot result from inserting `expected` (or replacing the
+    /// selection) in `before`.
+    Mismatch,
+}
+
+/// Final non-error outcome of polling readback after Drive typing (#939).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadbackOutcome {
+    /// Typed text definitely arrived in the focused field.
+    Arrived,
+    /// Readback could not prove a drop (field became unreadable, focus moved,
+    /// user intervened, or selection was unavailable on unchanged text that
+    /// already contained `expected`).
+    Inconclusive,
+}
+
+/// Compare `after` against `before` after Drive typing `expected` (#939),
+/// distinguishing definite arrival, an inconclusive ValuePattern-only self-
+/// replacement, and a definite mismatch.
+pub fn check_typed_text(before: &FieldSnapshot, after: &str, expected: &str) -> ReadbackCheck {
     if expected.is_empty() {
-        return true;
+        return ReadbackCheck::Arrived;
     }
     let before_text = normalize_newlines(&before.text);
     let after_text = normalize_newlines(after);
@@ -376,18 +404,24 @@ pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -
         Some(raw_sel) => {
             let sel = normalize_newlines(raw_sel);
             if sel.len() > before_text.len() || after_text.len() + sel.len() != before_text.len() + expected.len() {
-                return false;
+                return ReadbackCheck::Mismatch;
             }
             (sel.len(), Some(sel))
         }
         None => {
-            // Selection unknown (ValuePattern-only): unchanged text means
-            // nothing arrived; otherwise allow insertion or replacing one span.
-            if after_text == before_text
-                || after_text.len() < expected.len()
-                || after_text.len() > before_text.len() + expected.len()
-            {
-                return false;
+            // Selection unknown (ValuePattern-only): unchanged text could be
+            // dropped input or replacing a selected copy of `expected` with
+            // itself — inconclusive when `before` already contains `expected`,
+            // and a definite mismatch otherwise.
+            if after_text == before_text {
+                return if before_text.contains(expected) {
+                    ReadbackCheck::Inconclusive
+                } else {
+                    ReadbackCheck::Mismatch
+                };
+            }
+            if after_text.len() < expected.len() || after_text.len() > before_text.len() + expected.len() {
+                return ReadbackCheck::Mismatch;
             }
             (before_text.len() + expected.len() - after_text.len(), None)
         }
@@ -396,7 +430,7 @@ pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -
     let min_i = before_text.len().saturating_sub(deleted + s);
     let max_i = p.min(before_text.len().saturating_sub(deleted));
     if min_i > max_i {
-        return false;
+        return ReadbackCheck::Mismatch;
     }
     let mut lo = min_i;
     while lo <= max_i && !after_text.is_char_boundary(lo) {
@@ -405,22 +439,22 @@ pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -
     let mut hi = max_i;
     while hi >= lo && !after_text.is_char_boundary(hi) {
         if hi == 0 {
-            return false;
+            return ReadbackCheck::Mismatch;
         }
         hi -= 1;
     }
     if lo > hi {
-        return false;
+        return ReadbackCheck::Mismatch;
     }
 
     let mut pos = lo;
     while pos <= hi {
         let Some(rel) = after_text[pos..].find(expected) else {
-            return false;
+            return ReadbackCheck::Mismatch;
         };
         let i = pos + rel;
         if i > hi {
-            return false;
+            return ReadbackCheck::Mismatch;
         }
         let ok = match required_sel.as_deref() {
             Some("") => true,
@@ -428,40 +462,58 @@ pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -
             None => before_text.is_char_boundary(i + deleted),
         };
         if ok {
-            return true;
+            return ReadbackCheck::Arrived;
         }
         let step = after_text[i..].chars().next().map_or(1, char::len_utf8);
         pos = i + step;
     }
-    false
+    ReadbackCheck::Mismatch
+}
+
+/// Whether `after` definitely equals `before` with `expected` inserted at the
+/// caret (or replacing the pre-existing selection).
+pub fn typed_text_arrived(before: &FieldSnapshot, after: &str, expected: &str) -> bool {
+    check_typed_text(before, after, expected) == ReadbackCheck::Arrived
 }
 
 /// Poll the focused control's text after Drive typing until `expected` has
-/// arrived or `READBACK_WAIT_MS` passes (#939). Returns `Ok(())` immediately
+/// arrived or `READBACK_WAIT_MS` passes on `now_ms` (#939). The deadline starts
+/// before the first `read_after` call so slow UI Automation reads count toward
+/// the retry budget. Returns `Ok(ReadbackOutcome::Inconclusive)` immediately
 /// when `read_after` yields `None` (the control disappeared, focus moved,
-/// became a password field, or the user intervened) so verification never
-/// false-fails when UI Automation cannot read the field. Error messages never
+/// became a password field, or the user intervened), and at the deadline when
+/// the final read is `ReadbackCheck::Inconclusive`, so verification never
+/// false-fails when it cannot prove a drop. Only a definite
+/// `ReadbackCheck::Mismatch` at the deadline fails. Error messages never
 /// include field or typed text.
 pub fn verify_typed(
     before: &FieldSnapshot,
     expected: &str,
     read_after: &mut dyn FnMut() -> Option<String>,
+    now_ms: &mut dyn FnMut() -> u64,
     sleep: &mut dyn FnMut(u64),
-) -> Result<(), String> {
-    let mut waited = 0u64;
+) -> Result<ReadbackOutcome, String> {
+    let start = now_ms();
+    let mut slept = 0u64;
     loop {
         let Some(after) = read_after() else {
-            return Ok(());
+            return Ok(ReadbackOutcome::Inconclusive);
         };
-        if typed_text_arrived(before, &after, expected) {
-            return Ok(());
+        let check = check_typed_text(before, &after, expected);
+        if check == ReadbackCheck::Arrived {
+            return Ok(ReadbackOutcome::Arrived);
         }
-        if waited >= READBACK_WAIT_MS {
-            return Err("input: typed text did not arrive in the focused field".into());
+        let elapsed = now_ms().saturating_sub(start).max(slept);
+        if elapsed >= READBACK_WAIT_MS {
+            return match check {
+                ReadbackCheck::Arrived => Ok(ReadbackOutcome::Arrived),
+                ReadbackCheck::Inconclusive => Ok(ReadbackOutcome::Inconclusive),
+                ReadbackCheck::Mismatch => Err("input: typed text did not arrive in the focused field".into()),
+            };
         }
-        let step = READBACK_STEP_MS.min(READBACK_WAIT_MS - waited);
+        let step = READBACK_STEP_MS.min(READBACK_WAIT_MS - elapsed);
         sleep(step);
-        waited += step;
+        slept = slept.saturating_add(step);
     }
 }
 
@@ -1743,47 +1795,108 @@ mod tests {
         let expected_2000 = "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ".repeat(67);
         let dropped_1993 = format!("{}{}", &expected_2000[..207], &expected_2000[214..]);
         assert!(!typed_text_arrived(&snap("", Some("")), &dropped_1993, &expected_2000));
-        // ValuePattern-only (selection unknown): insert and replace work, unchanged or corrupted fails.
-        assert!(typed_text_arrived(&snap("", None), "hello", "hello"));
-        assert!(typed_text_arrived(&snap("abcdef", None), "abXYZef", "XYZ"));
-        assert!(typed_text_arrived(&snap("old stuff", None), "XYZ", "XYZ"));
+        // ValuePattern-only (selection unknown): insert and replace arrive,
+        // unchanged text containing `expected` is inconclusive (could be
+        // replacing a selected copy with itself), and anything else is a
+        // definite mismatch.
+        assert_eq!(
+            check_typed_text(&snap("", None), "hello", "hello"),
+            ReadbackCheck::Arrived
+        );
+        assert_eq!(
+            check_typed_text(&snap("abcdef", None), "abXYZef", "XYZ"),
+            ReadbackCheck::Arrived
+        );
+        assert_eq!(
+            check_typed_text(&snap("old stuff", None), "XYZ", "XYZ"),
+            ReadbackCheck::Arrived
+        );
+        assert_eq!(
+            check_typed_text(&snap("hello", None), "hello", "hello"),
+            ReadbackCheck::Inconclusive
+        );
+        assert_eq!(
+            check_typed_text(&snap("hello world", None), "hello world", "hello"),
+            ReadbackCheck::Inconclusive
+        );
+        assert_eq!(
+            check_typed_text(&snap("fixed", None), "fixed", "dropme"),
+            ReadbackCheck::Mismatch
+        );
+        assert_eq!(
+            check_typed_text(&snap("hello", Some("")), "hello", "hello"),
+            ReadbackCheck::Mismatch
+        );
+        assert_eq!(
+            check_typed_text(&snap("X", None), "Xhello 4444", "hello 1234"),
+            ReadbackCheck::Mismatch
+        );
+        assert_eq!(
+            check_typed_text(&snap("hello", None), "helloaab", "ab"),
+            ReadbackCheck::Mismatch
+        );
         assert!(!typed_text_arrived(&snap("hello", None), "hello", "hello"));
-        assert!(!typed_text_arrived(&snap("hello world", None), "hello world", "hello"));
-        assert!(!typed_text_arrived(&snap("X", None), "Xhello 4444", "hello 1234"));
-        assert!(!typed_text_arrived(&snap("hello", None), "helloaab", "ab"));
+        assert!(!typed_text_arrived(&snap("fixed", None), "fixed", "dropme"));
     }
 
     #[test]
     fn verify_typed_polls_until_settled_reports_missing_and_skips_unreadable() {
+        use std::cell::Cell;
+
         let before = FieldSnapshot {
             text: "hi ".into(),
             selection: Some("".into()),
         };
         // Immediate arrival: zero sleeps.
+        let now = Cell::new(0u64);
         let mut sleeps = Vec::new();
-        assert!(
-            verify_typed(&before, "there", &mut || Some("hi there".into()), &mut |ms| sleeps
-                .push(ms))
-            .is_ok()
+        assert_eq!(
+            verify_typed(
+                &before,
+                "there",
+                &mut || Some("hi there".into()),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Arrived)
         );
         assert!(sleeps.is_empty());
 
         // App catches up on the third read: waits twice and succeeds.
+        let now = Cell::new(0u64);
         let mut reads = vec![Some("hi th".into()), Some("hi ther".into()), Some("hi there".into())].into_iter();
         let mut sleeps = Vec::new();
-        assert!(
-            verify_typed(&before, "there", &mut || reads.next().flatten(), &mut |ms| {
-                sleeps.push(ms)
-            })
-            .is_ok()
+        assert_eq!(
+            verify_typed(
+                &before,
+                "there",
+                &mut || reads.next().flatten(),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Arrived)
         );
         assert_eq!(sleeps, vec![READBACK_STEP_MS, READBACK_STEP_MS]);
 
         // Never arrives: waits out the budget and fails without leaking field or typed text.
+        let now = Cell::new(0u64);
         let mut sleeps = Vec::new();
-        let err = verify_typed(&before, "secret-token", &mut || Some("hi sec".into()), &mut |ms| {
-            sleeps.push(ms)
-        })
+        let err = verify_typed(
+            &before,
+            "secret-token",
+            &mut || Some("hi sec".into()),
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
         .unwrap_err();
         assert_eq!(sleeps.iter().sum::<u64>(), READBACK_WAIT_MS);
         assert!(err.contains("did not arrive"), "{err}");
@@ -1792,14 +1905,229 @@ mod tests {
             "never leak text: {err}"
         );
 
-        // Control disappears / focus shifts / becomes unreadable: skip instead of false-failing.
+        // Control disappears / focus shifts / becomes unreadable: inconclusive immediately.
+        let now = Cell::new(0u64);
         let mut sleeps = Vec::new();
-        assert!(verify_typed(&before, "there", &mut || None, &mut |ms| sleeps.push(ms)).is_ok());
+        assert_eq!(
+            verify_typed(&before, "there", &mut || None, &mut || now.get(), &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            }),
+            Ok(ReadbackOutcome::Inconclusive)
+        );
         assert!(sleeps.is_empty());
     }
 
     #[test]
+    fn verify_typed_counts_slow_reads_toward_deadline_and_separates_inconclusive_from_mismatch() {
+        use std::cell::Cell;
+
+        let before = FieldSnapshot {
+            text: "hi ".into(),
+            selection: Some("".into()),
+        };
+
+        // First read alone consumes the whole retry deadline: fails immediately with 0 sleeps.
+        let now = Cell::new(100u64);
+        let mut read_count = 0usize;
+        let mut sleeps = Vec::new();
+        let err = verify_typed(
+            &before,
+            "there",
+            &mut || {
+                read_count += 1;
+                now.set(now.get() + READBACK_WAIT_MS);
+                Some("hi th".into())
+            },
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
+        .unwrap_err();
+        assert_eq!(read_count, 1);
+        assert!(sleeps.is_empty());
+        assert!(err.contains("did not arrive"), "{err}");
+
+        // Slow first read leaves only 15 ms before the deadline: sleep is clamped to 15 ms,
+        // and the second read settles cleanly.
+        let now = Cell::new(0u64);
+        let mut reads = vec![Some("hi th".into()), Some("hi there".into())].into_iter();
+        let mut sleeps = Vec::new();
+        assert_eq!(
+            verify_typed(
+                &before,
+                "there",
+                &mut || {
+                    now.set(now.get() + READBACK_WAIT_MS - 15);
+                    reads.next().flatten()
+                },
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Arrived)
+        );
+        assert_eq!(sleeps, vec![15]);
+
+        // Repeated slow reads (120 ms each) count toward the 300 ms budget:
+        // read 1 (120 ms) -> sleep 25 -> read 2 (265 ms) -> sleep 25 -> read 3 (410 ms) -> Err.
+        let now = Cell::new(0u64);
+        let mut read_count = 0usize;
+        let mut sleeps = Vec::new();
+        let err = verify_typed(
+            &before,
+            "there",
+            &mut || {
+                read_count += 1;
+                now.set(now.get() + 120);
+                Some("hi th".into())
+            },
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
+        .unwrap_err();
+        assert_eq!(read_count, 3);
+        assert_eq!(sleeps, vec![READBACK_STEP_MS, READBACK_STEP_MS]);
+        assert!(err.contains("did not arrive"), "{err}");
+
+        // Selection unavailable (`selection: None`), replacing selected text with itself:
+        // text stays unchanged across the deadline -> Ok(Inconclusive), never a false mismatch.
+        let unknown_self = FieldSnapshot {
+            text: "hello world".into(),
+            selection: None,
+        };
+        let now = Cell::new(0u64);
+        let mut sleeps = Vec::new();
+        assert_eq!(
+            verify_typed(
+                &unknown_self,
+                "hello",
+                &mut || Some("hello world".into()),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Inconclusive)
+        );
+        assert_eq!(sleeps.iter().sum::<u64>(), READBACK_WAIT_MS);
+
+        // Slow first read on an inconclusive self-replacement also honors the deadline (0 sleeps).
+        let now = Cell::new(0u64);
+        let mut sleeps = Vec::new();
+        assert_eq!(
+            verify_typed(
+                &unknown_self,
+                "hello",
+                &mut || {
+                    now.set(now.get() + READBACK_WAIT_MS);
+                    Some("hello world".into())
+                },
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Inconclusive)
+        );
+        assert!(sleeps.is_empty());
+
+        // Selection unavailable: first read is unchanged (`Inconclusive`), second read shows
+        // the caret insertion arrived -> Ok(Arrived).
+        let now = Cell::new(0u64);
+        let mut reads = vec![Some("hello world".into()), Some("hello worldhello".into())].into_iter();
+        let mut sleeps = Vec::new();
+        assert_eq!(
+            verify_typed(
+                &unknown_self,
+                "hello",
+                &mut || reads.next().flatten(),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Arrived)
+        );
+        assert_eq!(sleeps, vec![READBACK_STEP_MS]);
+
+        // Selection unavailable: first read is unchanged (`Inconclusive`), subsequent reads
+        // show a partial/corrupted write (`Mismatch`) -> Err at deadline.
+        let now = Cell::new(0u64);
+        let mut reads = vec![Some("hello world".into()), Some("hello worldhe".into())].into_iter();
+        let mut sleeps = Vec::new();
+        let err = verify_typed(
+            &unknown_self,
+            "hello",
+            &mut || reads.next().flatten().or_else(|| Some("hello worldhe".into())),
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("did not arrive"), "{err}");
+
+        // Selection unavailable: unchanged text that does NOT contain `expected` is a definite
+        // mismatch -> Err at deadline.
+        let unknown_other = FieldSnapshot {
+            text: "fixed".into(),
+            selection: None,
+        };
+        let now = Cell::new(0u64);
+        let mut sleeps = Vec::new();
+        let err = verify_typed(
+            &unknown_other,
+            "dropme",
+            &mut || Some("fixed".into()),
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
+        .unwrap_err();
+        assert_eq!(sleeps.iter().sum::<u64>(), READBACK_WAIT_MS);
+        assert!(err.contains("did not arrive"), "{err}");
+
+        // Known empty selection (`Some("")`): unchanged text that already contains `expected`
+        // is a definite mismatch, not inconclusive -> Err at deadline.
+        let known_empty = FieldSnapshot {
+            text: "hello".into(),
+            selection: Some("".into()),
+        };
+        let now = Cell::new(0u64);
+        let mut sleeps = Vec::new();
+        let err = verify_typed(
+            &known_empty,
+            "hello",
+            &mut || Some("hello".into()),
+            &mut || now.get(),
+            &mut |ms| {
+                sleeps.push(ms);
+                now.set(now.get() + ms);
+            },
+        )
+        .unwrap_err();
+        assert_eq!(sleeps.iter().sum::<u64>(), READBACK_WAIT_MS);
+        assert!(err.contains("did not arrive"), "{err}");
+    }
+
+    #[test]
     fn verify_typed_and_readback_handle_multibyte_boundaries() {
+        use std::cell::Cell;
+
         // Delayed readback where the character after the selection is 2-, 3-, or 4-byte UTF-8:
         // the unchanged first read must not slice mid-character, and the second read settles.
         for tail in ["é", "中", "😀"] {
@@ -1809,18 +2137,39 @@ mod tests {
                 text: unchanged.clone(),
                 selection: Some("a".into()),
             };
+            let now = Cell::new(0u64);
             let mut reads = vec![Some(unchanged.clone()), Some(updated)].into_iter();
             let mut sleeps = Vec::new();
-            assert!(
-                verify_typed(&before, "x", &mut || reads.next().flatten(), &mut |ms| sleeps.push(ms)).is_ok(),
+            assert_eq!(
+                verify_typed(
+                    &before,
+                    "x",
+                    &mut || reads.next().flatten(),
+                    &mut || now.get(),
+                    &mut |ms| {
+                        sleeps.push(ms);
+                        now.set(now.get() + ms);
+                    },
+                ),
+                Ok(ReadbackOutcome::Arrived),
                 "delayed read with trailing {tail:?} should settle on second poll"
             );
             assert_eq!(sleeps, vec![READBACK_STEP_MS]);
 
             // Permanently unchanged text reaches the missing-text error without panicking.
+            let now = Cell::new(0u64);
             let mut sleeps = Vec::new();
-            let err =
-                verify_typed(&before, "x", &mut || Some(unchanged.clone()), &mut |ms| sleeps.push(ms)).unwrap_err();
+            let err = verify_typed(
+                &before,
+                "x",
+                &mut || Some(unchanged.clone()),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            )
+            .unwrap_err();
             assert_eq!(sleeps.iter().sum::<u64>(), READBACK_WAIT_MS);
             assert!(err.contains("did not arrive"), "{err}");
             assert!(!err.contains(&unchanged), "never leak field text: {err}");
@@ -1831,9 +2180,22 @@ mod tests {
             text: "é中".into(),
             selection: Some("é".into()),
         };
+        let now = Cell::new(0u64);
         let mut reads = vec![Some("é中".into()), Some("xy中".into())].into_iter();
         let mut sleeps = Vec::new();
-        assert!(verify_typed(&before, "xy", &mut || reads.next().flatten(), &mut |ms| sleeps.push(ms)).is_ok());
+        assert_eq!(
+            verify_typed(
+                &before,
+                "xy",
+                &mut || reads.next().flatten(),
+                &mut || now.get(),
+                &mut |ms| {
+                    sleeps.push(ms);
+                    now.set(now.get() + ms);
+                },
+            ),
+            Ok(ReadbackOutcome::Arrived)
+        );
         assert_eq!(sleeps, vec![READBACK_STEP_MS]);
 
         // A copy of `expected` appearing past `hi` (after a multibyte char) must be rejected.
@@ -1850,10 +2212,11 @@ mod tests {
             text: "abé".into(),
             selection: None,
         };
-        assert!(!typed_text_arrived(&unknown_sel, "aé", "x"));
+        assert_eq!(check_typed_text(&unknown_sel, "aé", "x"), ReadbackCheck::Mismatch);
+        assert_eq!(check_typed_text(&unknown_sel, "abé", "é"), ReadbackCheck::Inconclusive);
 
         // Exhaustive UTF-8 oracle check across ASCII and 2-/3-/4-byte characters.
-        let oracle = |before: &FieldSnapshot, after: &str, expected: &str| -> bool {
+        let oracle = |before: &FieldSnapshot, after: &str, expected: &str| -> ReadbackCheck {
             let b = normalize_newlines(&before.text);
             let a = normalize_newlines(after);
             let bounds: Vec<usize> = b
@@ -1864,19 +2227,35 @@ mod tests {
             match before.selection.as_deref() {
                 Some(raw_sel) => {
                     let sel = normalize_newlines(raw_sel);
-                    bounds.iter().any(|&i| {
+                    let ok = bounds.iter().any(|&i| {
                         b.get(i..i + sel.len()) == Some(sel.as_str())
                             && format!("{}{expected}{}", &b[..i], &b[i + sel.len()..]) == a
-                    })
+                    });
+                    if ok {
+                        ReadbackCheck::Arrived
+                    } else {
+                        ReadbackCheck::Mismatch
+                    }
                 }
                 None => {
-                    a != b
-                        && bounds.iter().any(|&i| {
-                            bounds
-                                .iter()
-                                .filter(|&&j| j >= i)
-                                .any(|&j| format!("{}{expected}{}", &b[..i], &b[j..]) == a)
-                        })
+                    if a == b {
+                        return if b.contains(expected) {
+                            ReadbackCheck::Inconclusive
+                        } else {
+                            ReadbackCheck::Mismatch
+                        };
+                    }
+                    let ok = bounds.iter().any(|&i| {
+                        bounds
+                            .iter()
+                            .filter(|&&j| j >= i)
+                            .any(|&j| format!("{}{expected}{}", &b[..i], &b[j..]) == a)
+                    });
+                    if ok {
+                        ReadbackCheck::Arrived
+                    } else {
+                        ReadbackCheck::Mismatch
+                    }
                 }
             }
         };
@@ -1893,10 +2272,16 @@ mod tests {
                 };
                 for &a in &texts {
                     for &exp in &expecteds {
+                        let expected_check = oracle(&snap, a, exp);
+                        assert_eq!(
+                            check_typed_text(&snap, a, exp),
+                            expected_check,
+                            "mismatch for before={b:?} sel={sel:?} after={a:?} expected={exp:?}"
+                        );
                         assert_eq!(
                             typed_text_arrived(&snap, a, exp),
-                            oracle(&snap, a, exp),
-                            "mismatch for before={b:?} sel={sel:?} after={a:?} expected={exp:?}"
+                            expected_check == ReadbackCheck::Arrived,
+                            "bool wrapper mismatch for before={b:?} sel={sel:?} after={a:?} expected={exp:?}"
                         );
                     }
                 }

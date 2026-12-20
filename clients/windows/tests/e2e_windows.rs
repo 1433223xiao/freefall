@@ -616,6 +616,19 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
     );
     assert_eq!(text_of(edit_rw), "hello 1234");
 
+    // 1b. Editable Win32 EDIT (ValuePattern, selection unavailable): replacing
+    // selected text with itself is inconclusive rather than a false mismatch.
+    // SAFETY: valid child HWND and character indices.
+    unsafe {
+        SendMessageW(edit_rw, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(5)));
+    }
+    focus(edit_rw);
+    assert_eq!(
+        b.input.post(&type_text("hello"), Mode::Drive, Some(target)).unwrap(),
+        "hid-events"
+    );
+    assert_eq!(text_of(edit_rw), "hello 1234");
+
     // 2. Partial drop (EDIT capped at 5 chars receives "12345" of "123456789"):
     // SendInput accepts every record, and UIA readback catches the missing tail.
     let empty_u16 = [0u16];

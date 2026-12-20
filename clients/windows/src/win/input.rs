@@ -6,7 +6,7 @@
 //! on the target's window in Private mode; what the agent holds is tracked
 //! and released (`keys::drive`, `Input::release_all`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::Input;
 use freefall_client_core::plan::{Held, PlannedEvent};
@@ -437,6 +437,7 @@ impl WinInput {
         // Verify that the typed text actually landed in the focused field when
         // UI Automation can read it (#939).
         if let (Some(expected), Some(rb), Some(uia)) = (expected.as_deref(), readback, self.uia.as_ref()) {
+            let started = Instant::now();
             keys::verify_typed(
                 &rb.before,
                 expected,
@@ -447,6 +448,7 @@ impl WinInput {
                     }
                     rb.read_after(uia, target)
                 },
+                &mut || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
             )?;
         }
