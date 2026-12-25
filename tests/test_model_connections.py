@@ -97,7 +97,9 @@ STREAMS = {
 }
 
 
-async def _sse_server(accepted: list, hold: float = 0.05, closed: list | None = None):
+async def _sse_server(
+    accepted: list, hold: float = 0.05, closed: list | None = None, closed_event: asyncio.Event | None = None
+):
     """HTTP/1.1 on loopback: each POST gets its stream in chunks, and the
     chunked body's end follows the last event `hold` seconds later (a moment,
     as over a network, or a server that keeps the body open). Counts the TCP
@@ -132,6 +134,8 @@ async def _sse_server(accepted: list, hold: float = 0.05, closed: list | None = 
         except (asyncio.IncompleteReadError, ConnectionError):
             if closed is not None:
                 closed.append(1)
+            if closed_event is not None:
+                closed_event.set()
         finally:
             writer.close()
 
@@ -191,26 +195,44 @@ def test_a_body_held_open_after_the_last_event_delays_nothing_and_is_closed(monk
     monkeypatch.setattr(_http, "DRAIN_S", 0.3)
 
     async def go():
-        accepted, closed = [], []
-        server = await _sse_server(accepted, hold=5.0, closed=closed)
+        # Hold the drain until the reply has returned. Client setup can take
+        # longer than the drain timeout without delaying the last event at all.
+        entered, release, closed_event = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        drain = _http.drain
+
+        async def gated_drain(rest):
+            entered.set()
+            await release.wait()
+            await drain(rest)
+
+        monkeypatch.setattr(_http, "drain", gated_drain)
+        closed = []
+        server = await _sse_server([], hold=5.0, closed=closed, closed_event=closed_event)
         base = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
         out = {}
         try:
             for p in _providers(base):
                 closed.clear()
-                t0 = asyncio.get_running_loop().time()
-                text = "".join([t async for t in p.stream([Message("user", "hi")])])
-                took = asyncio.get_running_loop().time() - t0
-                await _finished()
-                await asyncio.sleep(0.1)  # the server sees the close
-                out[type(p).__name__] = (text, took < 0.25, len(closed))
+                closed_event.clear()
+                entered.clear()
+                release.clear()
+                async with asyncio.timeout(3):  # bound a hang if the caller waits for the drain
+                    text = "".join([t async for t in p.stream([Message("user", "hi")])])
+                    await entered.wait()
+                    assert not closed
+                    release.set()
+                    await _finished()
+                    await closed_event.wait()
+                out[type(p).__name__] = (text, len(closed))
                 await _http.aclose_all()
         finally:
+            release.set()
             server.close()
             await server.wait_closed()
+            await _http.aclose_all()
         return out
 
-    want = ("wait 1\n", True, 1)
+    want = ("wait 1\n", 1)
     assert asyncio.run(go()) == {"OpenAICompatibleProvider": want, "AnthropicProvider": want, "OpenAIResponses": want}
 
 
