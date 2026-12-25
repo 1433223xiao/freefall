@@ -374,14 +374,16 @@ mod tests {
         let mut gate = crate::consent::Gate::new(
             Some(path),
             false,
-            Box::new(move |_| {
+            Box::new(move |_, _| {
                 count.fetch_add(1, Ordering::Relaxed);
                 Some("\n".into())
             }),
         );
         let mut out = Vec::new();
-        gate.check(&["Google".to_string()], &mut |l| out.push(l)).unwrap();
-        gate.check(&recipients(&gemini, &none), &mut |l| out.push(l)).unwrap();
+        gate.check(&["Google".to_string()], &mut |l| out.push(l), &mut || {})
+            .unwrap();
+        gate.check(&recipients(&gemini, &none), &mut |l| out.push(l), &mut || {})
+            .unwrap();
         assert_eq!(asked.load(Ordering::Relaxed), 1);
         assert!(out[1].contains("earlier run"), "{out:?}");
         let _ = std::fs::remove_dir_all(&dir);
