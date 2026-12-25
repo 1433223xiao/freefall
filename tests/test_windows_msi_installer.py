@@ -206,13 +206,13 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
     body = "\n".join(lines)
     # Start the brain only when no brain answers the connection check. The
     # check runs on fake backends: no input hooks, no screen frame, and no
-    # sharing notice the user would never see (output goes to nul). Only exit
+    # sharing notice. Leave missing key warnings visible on stdout. Only exit
     # 0 is ready and only 1 starts a brain; any other code, negative ones
     # included, stops (see the cmd.exe run below).
-    assert '"%CLIENT%" --fake >nul 2>&1\nset "CODE=%errorlevel%"\nif "%CODE%"=="0" goto ready' in body
+    assert '"%CLIENT%" --fake 2>nul\nset "CODE=%errorlevel%"\nif "%CODE%"=="0" goto ready' in body
     assert 'if not "%CODE%"=="1" goto client_failed' in body
     assert "if not errorlevel 1 goto ready" not in body, "a negative code is not ready"
-    assert '"%CLIENT%" --fake >nul 2>&1 && goto ready' in body
+    assert '"%CLIENT%" --fake 2>nul && goto ready' in body
     probes = re.findall(r'"%CLIENT%"[^\n]*>nul', body)
     assert len(probes) == 2 and all("--fake" in p for p in probes), probes
     # Says plainly, before anything, that the Windows preview does not act yet.
@@ -292,9 +292,11 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
             assert started.read_text().split() == ["0" * 64, "ws://127.0.0.1:8765/v1/session"]
         return done.returncode, done.stdout, probes, started.exists()
 
+    connected = "Connected to the Freefall brain"
+
     def stopped(result, *named):
         code, out, _, started = result
-        assert code == 1 and "Freefall is ready" not in out and "TASK-PROMPT" not in out and not started, out
+        assert code == 1 and connected not in out and "TASK-PROMPT" not in out and not started, out
         for text in named:
             assert text in out, (text, out)
 
@@ -312,15 +314,16 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     assert code == 0 and started
     stopped(run([1], brain=False), "Free fall (x86) & co\\freefall-brain.cmd")
     stopped(run([1], python=False), "Free fall (x86) & co\\brain\\python\\python.exe")
-    # Bundled Python runs the prompt loop too: if it is missing when a brain
-    # already answers, stop before saying ready; freefall-brain.cmd is not needed.
+    # An existing brain needs no startup script, but the prompt still needs
+    # bundled Python. Report a missing interpreter before announcing a connection.
     stopped(run([0], brain=False, python=False), "Free fall (x86) & co\\brain\\python\\python.exe")
     code, out, probes, started = run([0], brain=False, python=True)
-    assert code == 0 and "Freefall is ready" in out and "TASK-PROMPT" in out and probes == 1 and not started
+    assert code == 0 and connected in out and "TASK-PROMPT" in out and probes == 1 and not started
+    # Retry through a crash after starting a brain, but stop after 61 probes.
     code, out, probes, started = run([1, -1073741819])
-    assert code == 0 and "Freefall is ready" in out and probes == 3 and started
+    assert code == 0 and connected in out and probes == 3 and started
     code, out, probes, started = run([], default=1)
-    assert code == 1 and "within a minute" in out and "Freefall is ready" not in out and probes == 61 and started
+    assert code == 1 and "within a minute" in out and connected not in out and probes == 61 and started
 
 
 def test_windows_launcher_prompt_loop_offline():
