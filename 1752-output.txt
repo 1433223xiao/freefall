@@ -1,0 +1,151 @@
+Freefall PR #1752  |  Python  /  Resolving TaskStore type hints
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_task_queries.py::test_task_query_annotations_resolve_in_the_class_namespace
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________ test_task_query_annotations_resolve_in_the_class_namespace __________
+tests\test_task_queries.py:15: in test_task_query_annotations_resolve_in_the_class_namespace
+    assert get_type_hints(TaskStore.recent, localns=namespace)["return"] == list[Task]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/typing.py:2315: in get_type_hints
+    hints[name] = _eval_type(value, globalns, localns, type_params)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/typing.py:415: in _eval_type
+    return t._evaluate(globalns, localns, type_params, recursive_guard=recursive_guard)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/typing.py:947: in _evaluate
+    eval(self.__forward_code__, globalns, localns),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<string>:1: in <module>
+    ???
+E   TypeError: 'function' object is not subscriptable
+=========================== short test summary info ===========================
+FAILED tests/test_task_queries.py::test_task_query_annotations_resolve_in_the_class_namespace
+1 failed in 0.37s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+8e63f8f
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_task_queries.py::test_task_query_annotations_resolve_in_the_class_namespace
+.                                                                        [100%]
+1 passed in 0.26s
+[exit 0]
+
+WIN32-AFTER
+
+$ git rev-parse --short=7 HEAD
+8e63f8f
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/update.py src/freefall/tasks/__init__.py src/freefall/tasks/routines.py --platform win32
+Success: no issues found in 3 source files
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+8e63f8f
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_update.py tests/test_routines.py tests/test_routine_steps.py tests/test_routine_errors.py tests/test_routine_replay_asks_again.py tests/test_task_ids_across_sessions.py tests/test_task_note_ack.py tests/test_task_queries.py tests/test_task_updates.py tests/test_task_asked.py tests/test_task_failure_messages.py tests/test_safety_tasks_capture.py tests/test_task_list.py tests/test_app_notes.py tests/test_guide.py tests/test_elements.py tests/test_background_recovery.py tests/test_takeover_recovery.py
+........................................................................ [  6%]
+........................................................................ [ 12%]
+........................................................................ [ 19%]
+........................................................................ [ 25%]
+........................................................................ [ 32%]
+........................................................................ [ 38%]
+........................................................................ [ 45%]
+........................................................................ [ 51%]
+........................................................................ [ 58%]
+......................................s................................. [ 64%]
+........................................................................ [ 71%]
+........................................................................ [ 77%]
+........................................................................ [ 84%]
+...............................................................s........ [ 90%]
+........................................................sss...ssss..s... [ 97%]
+.............................                                            [100%]
+1099 passed, 10 skipped in 42.70s
+[exit 0]
+
+WIN32-BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/update.py src/freefall/tasks/__init__.py src/freefall/tasks/routines.py --platform win32
+src\freefall\tasks\__init__.py:92: error: Argument 1 to "Task" has incompatible type "int | None"; expected "int"  [arg-type]
+src\freefall\tasks\__init__.py:142: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:142: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\tasks\__init__.py:147: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:147: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\tasks\__init__.py:169: error: Invalid index type "int | None" for "dict[int, str]"; expected type "int"  [index]
+src\freefall\tasks\__init__.py:172: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:172: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\update.py:164: error: Argument 1 to "HTTPSConnection" has incompatible type "str | None"; expected "str"  [arg-type]
+src\freefall\update.py:166: error: Incompatible types in assignment (expression has type "HTTPConnection", variable has type "HTTPSConnection")  [assignment]
+src\freefall\update.py:166: error: Argument 1 to "HTTPConnection" has incompatible type "str | None"; expected "str"  [arg-type]
+src\freefall\update.py:398: error: Argument 1 to "tag_version" has incompatible type "Any | str | None"; expected "str"  [arg-type]
+src\freefall\tasks\routines.py:97: error: Argument 3 to "Step" has incompatible type "Any | None"; expected "str"  [arg-type]
+Found 10 errors in 3 files (checked 3 source files)
+[exit 1]
+
+DARWIN-BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/update.py src/freefall/tasks/__init__.py src/freefall/tasks/routines.py --platform darwin
+src\freefall\tasks\__init__.py:92: error: Argument 1 to "Task" has incompatible type "int | None"; expected "int"  [arg-type]
+src\freefall\tasks\__init__.py:142: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:142: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\tasks\__init__.py:147: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:147: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\tasks\__init__.py:169: error: Invalid index type "int | None" for "dict[int, str]"; expected type "int"  [index]
+src\freefall\tasks\__init__.py:172: error: Function "freefall.tasks.TaskStore.list" is not valid as a type  [valid-type]
+src\freefall\tasks\__init__.py:172: note: Perhaps you need "Callable[...]" or a callback protocol?
+src\freefall\update.py:164: error: Argument 1 to "HTTPSConnection" has incompatible type "str | None"; expected "str"  [arg-type]
+src\freefall\update.py:166: error: Incompatible types in assignment (expression has type "HTTPConnection", variable has type "HTTPSConnection")  [assignment]
+src\freefall\update.py:166: error: Argument 1 to "HTTPConnection" has incompatible type "str | None"; expected "str"  [arg-type]
+src\freefall\update.py:398: error: Argument 1 to "tag_version" has incompatible type "Any | str | None"; expected "str"  [arg-type]
+src\freefall\tasks\routines.py:97: error: Argument 3 to "Step" has incompatible type "Any | None"; expected "str"  [arg-type]
+Found 10 errors in 3 files (checked 3 source files)
+[exit 1]
+
+DARWIN-AFTER
+
+$ git rev-parse --short=7 HEAD
+8e63f8f
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/update.py src/freefall/tasks/__init__.py src/freefall/tasks/routines.py --platform darwin
+Success: no issues found in 3 source files
+[exit 0]
+
+ADDITIONAL CHECKS (summary lines)
+
+Main at 98c9b94
+$ mypy --python-executable .venv/Scripts/python.exe --platform win32 src/freefall
+Found 145 errors in 34 files (checked 114 source files)
+
+PR at 8e63f8f
+$ mypy --python-executable .venv/Scripts/python.exe --platform win32 src/freefall
+Found 135 errors in 31 files (checked 114 source files)
+
+Main at 98c9b94
+$ mypy --python-executable .venv/Scripts/python.exe --platform darwin src/freefall
+Found 158 errors in 38 files (checked 114 source files)
+
+PR at 8e63f8f
+$ mypy --python-executable .venv/Scripts/python.exe --platform darwin src/freefall
+Found 148 errors in 35 files (checked 114 source files)
+
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short tests/test_server.py tests/test_app_notes.py tests/test_elements.py -rs
+103 passed, 9 skipped in 8.43s
+
+INTEGRATION CHECK (summary lines)
+Local merge of 8e63f8f with a85dec9
+
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/update.py src/freefall/tasks/__init__.py src/freefall/tasks/routines.py
+Success: no issues found in 3 source files
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_update.py tests/test_task_queries.py tests/test_app_notes.py tests/test_elements.py tests/test_routines.py
+170 passed, 8 skipped in 28.49s

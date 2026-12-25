@@ -1,0 +1,168 @@
+Freefall PR #1800  |  Live sessions  /  Reconnect and tool arguments
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_live_duplex.py -k "requires_reconnection or tool_call_arguments_are_normalized"
+FFFF                                                                     [100%]
+================================== FAILURES ===================================
+__ test_tool_call_arguments_are_normalized_for_function_call_and_step_start ___
+tests\test_live_duplex.py:286: in test_tool_call_arguments_are_normalized_for_function_call_and_step_start
+    assert [(c.call_id, c.name, c.args) for c in calls] == [
+E   assert [('s1', 'find...ck', {}), ...] == [('s1', 'find...ck', {}), ...]
+E
+E     At index 0 diff: ('s1', 'find', '{"target": "field"}') != ('s1', 'find', {'target': 'field'})
+E     Use -v to get more diff
+_______ test_requires_reconnection_reattaches_without_waiting_for_close _______
+tests\test_live_duplex.py:374: in _collect
+    return [ev async for ev in b.events()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\live\interactions.py:324: in events
+    raw = await ws.recv()
+          ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:43: in recv
+    item = await self.q.get()
+           ^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\queues.py:158: in get
+    await getter
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_live_duplex.py:370: in test_requires_reconnection_reattaches_without_waiting_for_close
+    asyncio.run(run())
+[Python]/asyncio\runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+[Python]/asyncio\runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:363: in run
+    evs = await asyncio.wait_for(_collect(b), timeout=2)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\tasks.py:519: in wait_for
+    async with timeouts.timeout(timeout):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\timeouts.py:115: in __aexit__
+    raise TimeoutError from exc_val
+E   TimeoutError
+________ test_requires_reconnection_reports_error_when_reattach_fails _________
+tests\test_live_duplex.py:374: in _collect
+    return [ev async for ev in b.events()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\live\interactions.py:324: in events
+    raw = await ws.recv()
+          ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:43: in recv
+    item = await self.q.get()
+           ^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\queues.py:158: in get
+    await getter
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_live_duplex.py:392: in test_requires_reconnection_reports_error_when_reattach_fails
+    asyncio.run(run())
+[Python]/asyncio\runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+[Python]/asyncio\runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:386: in run
+    evs = await asyncio.wait_for(_collect(b), timeout=2)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\tasks.py:519: in wait_for
+    async with timeouts.timeout(timeout):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\timeouts.py:115: in __aexit__
+    raise TimeoutError from exc_val
+E   TimeoutError
+_________ test_requires_reconnection_in_batch_preserves_prior_events __________
+tests\test_live_duplex.py:374: in _collect
+    return [ev async for ev in b.events()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\live\interactions.py:324: in events
+    raw = await ws.recv()
+          ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:43: in recv
+    item = await self.q.get()
+           ^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\queues.py:158: in get
+    await getter
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_live_duplex.py:417: in test_requires_reconnection_in_batch_preserves_prior_events
+    asyncio.run(run())
+[Python]/asyncio\runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+[Python]/asyncio\runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_live_duplex.py:412: in run
+    evs = await asyncio.wait_for(_collect(b), timeout=2)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\tasks.py:519: in wait_for
+    async with timeouts.timeout(timeout):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+[Python]/asyncio\timeouts.py:115: in __aexit__
+    raise TimeoutError from exc_val
+E   TimeoutError
+=========================== short test summary info ===========================
+FAILED tests/test_live_duplex.py::test_tool_call_arguments_are_normalized_for_function_call_and_step_start
+FAILED tests/test_live_duplex.py::test_requires_reconnection_reattaches_without_waiting_for_close
+FAILED tests/test_live_duplex.py::test_requires_reconnection_reports_error_when_reattach_fails
+FAILED tests/test_live_duplex.py::test_requires_reconnection_in_batch_preserves_prior_events
+4 failed, 21 deselected in 7.97s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+86bd6b9
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_live_duplex.py -k "requires_reconnection or tool_call_arguments_are_normalized"
+....                                                                     [100%]
+4 passed, 21 deselected in 2.15s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+86bd6b9
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_live_duplex.py tests/test_live.py tests/test_live_late_disconnect_1374.py
+........................................................................ [ 61%]
+.............................................                            [100%]
+117 passed in 11.29s
+[exit 0]
+
+ADDITIONAL CHECKS (summary lines)
+
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short tests/test_live_duplex.py tests/test_live.py tests/test_live_late_disconnect_1374.py tests/test_live_burst.py
+122 passed in 10.71s
+
+Main at 98c9b94
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/live/interactions.py
+Found 4 errors in 1 file (checked 1 source file)
+
+PR at 86bd6b9
+$ mypy --python-executable .venv/Scripts/python.exe src/freefall/live/interactions.py
+Found 4 errors in 1 file (checked 1 source file)
+
+INTEGRATION CHECK (summary lines)
+Local merge of 86bd6b9 with a85dec9
+
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_live_duplex.py tests/test_live.py tests/test_live_late_disconnect_1374.py tests/test_live_burst.py
+122 passed in 12.91s

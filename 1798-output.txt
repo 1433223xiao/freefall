@@ -1,0 +1,72 @@
+Freefall PR #1798  |  Windows safety  /  Confirming service changes
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_safety_tasks_capture.py::test_changes_to_microsoft_defender_ask --maxfail=1
+......................F
+================================== FAILURES ===================================
+_________ test_changes_to_microsoft_defender_ask[sc stop "WinDefend"] _________
+tests\test_safety_tasks_capture.py:1001: in test_changes_to_microsoft_defender_ask
+    assert v is not None and (v.action, v.reason) == ("confirm", DEFENDER_REASON), (text, v)
+E   AssertionError: ('sc stop "WinDefend"', None)
+E   assert (None is not None)
+=========================== short test summary info ===========================
+FAILED tests/test_safety_tasks_capture.py::test_changes_to_microsoft_defender_ask[sc stop "WinDefend"]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 22 passed in 1.60s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+f4641e1
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_safety_tasks_capture.py::test_changes_to_microsoft_defender_ask --maxfail=1
+...........................................................              [100%]
+59 passed in 4.54s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+f4641e1
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_safety_tasks_capture.py tests/test_gate_parity_fixture.py tests/test_gate_never_laxer.py tests/test_gate_self_launch.py
+........................................................................ [  8%]
+........................................................................ [ 16%]
+........................................................................ [ 25%]
+........................................................................ [ 33%]
+........................................................................ [ 41%]
+........................................................................ [ 50%]
+........................................................................ [ 58%]
+.........................................s.............................. [ 66%]
+........................................................................ [ 75%]
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+.....................................................................    [100%]
+860 passed, 1 skipped in 33.42s
+[exit 0]
+
+ADDITIONAL CHECKS (summary lines)
+
+$ rustup run 1.98.1 cargo test --locked --offline --manifest-path clients/Cargo.toml --release -p freefall-gate --lib
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+$ rustup run 1.98.1 cargo test --locked --offline --manifest-path clients/Cargo.toml --release -p freefall-gate --test backtracking
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 421.86s
+
+$ rustup run 1.98.1 cargo test --locked --offline --manifest-path clients/Cargo.toml -p freefall-gate -p freefall-pycompat --no-fail-fast
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 64.72s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 91.98s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+INTEGRATION CHECK (summary lines)
+Local merge of f4641e1 with a85dec9
+
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_safety_tasks_capture.py tests/test_gate_parity_fixture.py tests/test_gate_never_laxer.py tests/test_gate_self_launch.py
+860 passed, 1 skipped in 36.59s

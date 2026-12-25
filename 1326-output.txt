@@ -1,0 +1,49 @@
+Freefall PR #1326  |  Windows launcher  /  One task per line
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q -s tests/test_console_lengths.py::test_freefall_cmd_reads_long_console_lines_without_splitting
+Console task lengths for A/B/C/D: [1023, 1023, 1, 1023, 97, 1023, 1023, 454]
+F
+================================== FAILURES ===================================
+________ test_freefall_cmd_reads_long_console_lines_without_splitting _________
+tests\test_console_lengths.py:678: in test_freefall_cmd_reads_long_console_lines_without_splitting
+    assert sizes == [1023, 1024, 1120, 2500]
+E   assert [1023, 1023, ...97, 1023, ...] == [1023, 1024, 1120, 2500]
+E
+E     At index 1 diff: 1023 != 1024
+E     Left contains 4 more items, first extra item: 97
+E     Use -v to get more diff
+=========================== short test summary info ===========================
+FAILED tests/test_console_lengths.py::test_freefall_cmd_reads_long_console_lines_without_splitting
+1 failed in 1.96s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+a2d3d69
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q -s tests/test_console_lengths.py::test_freefall_cmd_reads_long_console_lines_without_splitting
+Console task lengths for A/B/C/D: [1023, 1024, 1120, 2500]
+.
+1 passed in 2.21s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+a2d3d69
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_windows_msi_installer.py tests/test_check_msi.py tests/test_msi_paths.py tests/test_msi_rustflags.py tests/test_msi_wix.py tests/test_windows_msi_python.py
+........................................................                 [100%]
+56 passed in 32.05s
+[exit 0]
+
+INTEGRATION CHECK (summary lines)
+Local merge of a2d3d69 with a85dec9
+
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_windows_msi_installer.py tests/test_check_msi.py tests/test_msi_paths.py tests/test_msi_rustflags.py tests/test_msi_wix.py tests/test_windows_msi_python.py
+56 passed in 15.77s
