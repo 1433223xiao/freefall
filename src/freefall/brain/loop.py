@@ -16,6 +16,7 @@ import sys
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import AsyncIterator, Callable, Iterable, Protocol, TextIO
 
 from ..console import pad, truncate
@@ -2566,7 +2567,8 @@ class Brain:
             )
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
-        parts = dict(
+        make_context = partial(
+            build_context,
             task=self.task,
             frame=frame,
             turn=turn,
@@ -2587,11 +2589,9 @@ class Brain:
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
         )
-        context = build_context(**parts)
+        context = make_context()
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
-        logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
-        )
+        logged = make_context(hints=[h for h in self.hints if h not in self.private_hints], app_notes=None)
         self.feedback = []
         images = list(frames) + self.extra_images
         self.extra_images = []
