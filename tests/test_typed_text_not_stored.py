@@ -123,14 +123,16 @@ def test_telemetry_and_task_store_write_no_value(tmp_path):
 
 def test_only_known_run_statuses_survive_scrubbing(tmp_path):
     typed_text.remember("error")
+    typed_text.remember("done")
     typed_text.remember(PLAIN)
     with closing(Telemetry(tmp_path, SessionClock())) as tele:
-        tele.event("run_done", status="error", error="error", details={"status": "error"})
+        tele.event("run_done", status="error", error="done", details={"status": "error"})
         tele.event("run_done", status=PLAIN)
         tele.event("other", status="error")
     result, unknown, other = read_run(tele.path)
     assert result["status"] == "error"
-    assert result["error"] == result["details"]["status"] == other["status"] == "[typed 5 chars: text]"
+    assert result["error"] == "[typed 4 chars: text]"
+    assert result["details"]["status"] == other["status"] == "[typed 5 chars: text]"
     assert unknown["status"] == "[typed 24 chars: text]"
 
 
@@ -191,7 +193,10 @@ def test_recovery_hint_tells_the_planner_how_to_type_into_a_password_field():
 def test_typing_done_keeps_the_replay_status_but_scrubs_the_summary(monkeypatch, tmp_path, capsys):
     run_request(monkeypatch, tmp_path, "fill the form", 'type "done"\ndone "entered done"\n')
     path = next((tmp_path / "runs").glob("*.jsonl"))
-    event = next(e for e in read_run(path) if e["type"] == "run_done")
+    events = read_run(path)
+    command = next(e["command"] for e in events if e["type"] == "timing")
+    assert command == "type [typed 4 chars: text]"
+    event = next(e for e in events if e["type"] == "run_done")
     assert event["status"] == "done"
     assert event["summary"] == "entered [typed 4 chars: text]"
     typed_text.forget_all()  # Replay from a fresh process.
