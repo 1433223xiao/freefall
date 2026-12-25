@@ -1,0 +1,37 @@
+BEFORE   /   MAIN + REGRESSION TEST
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ python -m pytest -p no:cacheprovider --tb=short tests/test_windows_msi_installer.py::test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks
+F                                                                        [100%]
+================================== FAILURES ===================================
+___ test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks ____
+tests\test_windows_msi_installer.py:378: in test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks
+    assert json.loads(out_file.read_text(encoding="utf-8")) == ["--text", expected], typed
+E   AssertionError: open C:\
+E   assert ['--text', 'open C:"'] == ['--text', 'open C:\\']
+E
+E     At index 1 diff: 'open C:"' != 'open C:\\'
+E     Use -v to get more diff
+=========================== short test summary info ===========================
+FAILED tests/test_windows_msi_installer.py::test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks
+1 failed in 0.82s
+[exit 1]
+
+AFTER    /   PULL REQUEST
+
+$ git rev-parse --short=7 HEAD
+a279213
+$ python -m pytest -p no:cacheprovider --tb=short tests/test_windows_msi_installer.py::test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks
+.                                                                        [100%]
+1 passed in 2.31s
+[exit 0]
+
+CHECK    /   RELATED TESTS
+
+$ git rev-parse --short=7 HEAD
+a279213
+$ python -m pytest -p no:cacheprovider --tb=short tests/test_windows_msi_installer.py
+...............                                                          [100%]
+15 passed in 5.25s
+[exit 0]

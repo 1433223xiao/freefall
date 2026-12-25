@@ -1,0 +1,54 @@
+BEFORE   /   MAIN + REGRESSION TEST
+
+$ git rev-parse --short=7 HEAD
+98c9b94
+$ $env:FREEFALL_WINDOWS_E2E = "1"
+$ rustup run 1.98.1 cargo test --offline --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests\e2e_windows.rs ([worktrees]\cargo-main\debug\deps\e2e_windows-05cc69e32c67374c.exe)
+
+running 1 test
+test drive_typing_readback_verifies_arrived_text_and_skips_passwords ...
+thread 'drive_typing_readback_verifies_arrived_text_and_skips_passwords' (4568) panicked at windows\tests\e2e_windows.rs:1254:10:
+called `Result::unwrap_err()` on an `Ok` value: "hid-events"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    drive_typing_readback_verifies_arrived_text_and_skips_passwords
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.64s
+
+error: test failed, to rerun pass `-p freefall-windows --test e2e_windows`
+[exit 101]
+
+AFTER    /   PULL REQUEST
+
+$ git rev-parse --short=7 HEAD
+842c5d3
+$ $env:FREEFALL_WINDOWS_E2E = "1"
+$ rustup run 1.98.1 cargo test --offline --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running tests\e2e_windows.rs ([worktrees]\cargo-1072\debug\deps\e2e_windows-e33dc42033fd94d5.exe)
+
+running 1 test
+test drive_typing_readback_verifies_arrived_text_and_skips_passwords ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 2.33s
+
+[exit 0]
+
+CHECK    /   RELATED TESTS
+
+$ git rev-parse --short=7 HEAD
+842c5d3
+$ rustup run 1.98.1 cargo test --offline --locked --manifest-path clients/Cargo.toml -p freefall-windows --lib --quiet
+
+running 91 tests
+....................................................................................... 87/91
+....
+test result: ok. 91 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.80s
+
+[exit 0]
