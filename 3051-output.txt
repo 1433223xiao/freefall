@@ -1,0 +1,73 @@
+Freefall PR #3051  |  Replay  /  Keep the run status readable
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+a85dec9
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_typed_text_not_stored.py -k "only_known_run_statuses or typing_done_keeps"
+FF                                                                       [100%]
+================================== FAILURES ===================================
+_______________ test_only_known_run_statuses_survive_scrubbing ________________
+tests\test_typed_text_not_stored.py:133: in test_only_known_run_statuses_survive_scrubbing
+    assert result["status"] == "error"
+E   AssertionError: assert '[typed 5 chars: text]' == 'error'
+E
+E     - error
+E     + [typed 5 chars: text]
+_______ test_typing_done_keeps_the_replay_status_but_scrubs_the_summary _______
+tests\test_typed_text_not_stored.py:200: in test_typing_done_keeps_the_replay_status_but_scrubs_the_summary
+    assert event["status"] == "done"
+E   AssertionError: assert '[typed 4 chars: text]' == 'done'
+E
+E     - done
+E     + [typed 4 chars: text]
+---------------------------- Captured stdout call -----------------------------
+[  0.000] freefall 0.3.1 | mode=dry-run (nothing is injected) | session 20261226-145832-f1bb62
+[  0.000] provider=fake:scripted decider=fake
+[  0.000] capture: test display 1 320x200 px @1x, <= 1280 px, 4 fps max, change-gated
+[  0.046] task: fill the form
+[  0.062] turn 1: frame #1 age 62 ms, 320x200, 1 KB -> fake:scripted
+[  0.062] cmd 1.1  type [typed 4 chars: text]
+[  0.062] cmd 1.2  [typed 4 chars: text] "entered [typed 4 chars: text]"
+[  0.062]   would post: unicode(4 chars)
+[  0.062]   gate: allow risk=0.00 (fake, 0 ms) | obs=62 net=0 inf=0 line=0 disp=0 app=- fb=- total=62 ms
+[  0.062]   gate: allow | obs=62 net=0 inf=0 line=0 disp=0 app=- fb=- total=62 ms
+[  0.062] step_done p=0.50 (fake, 0 ms)
+[  0.062] result: [typed 4 chars: text] after 1 turn(s), 2 command(s): entered [typed 4 chars: text]
+
+Per-action clocks (ms): obs=observation net=transport inf=inference line=writing the line disp=dispatch app=app response fb=feedback
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type [typed 4 chars: text]                            62      0      0      0      0      -      -     62
+1.2    [typed 4 chars: text] "entered [typed 4 chars: text]"                    62      0      0      0      0      -      -     62
+
+capture: 1 grabs, 1 kept by change gate, last grab 0.0 ms, encode 62.0 ms
+log: [temporary test directory]/runs/[fixture].jsonl
+=========================== short test summary info ===========================
+FAILED tests/test_typed_text_not_stored.py::test_only_known_run_statuses_survive_scrubbing
+FAILED tests/test_typed_text_not_stored.py::test_typing_done_keeps_the_replay_status_but_scrubs_the_summary
+2 failed, 11 deselected in 5.17s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+5fddeb4
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_typed_text_not_stored.py -k "only_known_run_statuses or typing_done_keeps"
+..                                                                       [100%]
+2 passed, 11 deselected in 2.94s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+5fddeb4
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_typed_text_not_stored.py tests/test_cli_task_history.py tests/test_replay.py tests/test_replay_tail.py tests/test_replay_bom.py tests/test_replay_path.py tests/test_instant_shortcuts.py tests/test_e2e_suite.py
+...........................................sss.......................... [ 29%]
+............................s........................................... [ 58%]
+..................................................................s..... [ 87%]
+..........s.s.................                                           [100%]
+239 passed, 7 skipped in 25.45s
+[exit 0]

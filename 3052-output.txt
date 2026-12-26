@@ -1,0 +1,55 @@
+Freefall PR #3052  |  CLI  /  Count tasks before enforcing the limit
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+a85dec9
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_task_list.py -k "cli_keep_going or cli_continuation_flags or cli_refuses_a_list"
+.FF..                                                                    [100%]
+================================== FAILURES ===================================
+________________ test_cli_keep_going_does_not_use_a_task_slot _________________
+tests\test_task_list.py:464: in test_cli_keep_going_does_not_use_a_task_slot
+    assert rc == 0, out
+E   AssertionError: a task list has at most 20 tasks; nothing was run
+E
+E   assert 2 == 0
+__________ test_cli_continuation_flags_alone_do_not_start_a_session ___________
+tests\test_task_list.py:471: in test_cli_continuation_flags_alone_do_not_start_a_session
+    assert cli.main(["run", "--text", "keep going if one fails", "--text", "continue on errors"]) == 2
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\cli.py:2131: in main
+    return int(args.func(args) or 0)
+               ^^^^^^^^^^^^^^^
+src\freefall\cli.py:1447: in cmd_run
+    return asyncio.run(_run_async(args, cfg))
+                       ^^^^^^^^^^^^^^^^^^^^^
+tests\test_task_list.py:470: in <lambda>
+    monkeypatch.setattr(cli, "_run_async", lambda *_: pytest.fail("started a session"))
+                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: started a session
+=========================== short test summary info ===========================
+FAILED tests/test_task_list.py::test_cli_keep_going_does_not_use_a_task_slot
+FAILED tests/test_task_list.py::test_cli_continuation_flags_alone_do_not_start_a_session
+2 failed, 3 passed, 69 deselected in 2.30s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+4a86907
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_task_list.py -k "cli_keep_going or cli_continuation_flags or cli_refuses_a_list"
+.....                                                                    [100%]
+5 passed, 69 deselected in 1.88s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+4a86907
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/test_task_list.py tests/test_cli_task_input.py tests/test_cli_task_list_refused.py tests/test_cli_task_history.py tests/test_cli_exact_flags.py tests/test_confirm_typeahead.py tests/test_voice_decision_errors.py
+........................................................................ [ 59%]
+................................sssss...ss.......                        [100%]
+114 passed, 7 skipped in 6.53s
+[exit 0]

@@ -1,0 +1,38 @@
+Freefall PR #2116  |  Benchmark  /  Reject actions after a refusal
+Windows 11 x64. Terminal output with local paths redacted.
+The before run uses main plus the regression test. See the PR for setup.
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+a85dec9
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/bench/everyday_requests/test_everyday_requests.py -k declined_reload --maxfail=1
+F
+================================== FAILURES ===================================
+_________ test_declined_reload_rejects_desktop_actions[open "Safari"] _________
+tests\bench\everyday_requests\test_everyday_requests.py:246: in test_declined_reload_rejects_desktop_actions
+    assert why is not None and first_turn in why
+E   assert (None is not None)
+=========================== short test summary info ===========================
+FAILED tests/bench/everyday_requests/test_everyday_requests.py::test_declined_reload_rejects_desktop_actions[open "Safari"]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 15 deselected in 2.61s
+[exit 1]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+3381409
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/bench/everyday_requests/test_everyday_requests.py -k declined_reload --maxfail=1
+............................                                             [100%]
+28 passed, 15 deselected in 8.26s
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+3381409
+$ python -m pytest -p no:cacheprovider -o addopts= --tb=short -q tests/bench/everyday_requests/test_everyday_requests.py
+...........................................                              [100%]
+43 passed in 14.31s
+[exit 0]
