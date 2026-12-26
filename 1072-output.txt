@@ -1,0 +1,198 @@
+Freefall PR #1072 | Windows Drive readback | Windows 11 x64, Rust 1.98.1, Python 3.12.10.
+The main and previous PR checkouts contain only the updated Win32 test from the revision.
+Each command used a separate process. Only the three focused tests enabled desktop input.
+The package count includes ten desktop tests that returned early. The library and selected tests overlap.
+Local paths redacted. See PR #1072 for the reproduction steps.
+
+MAIN
+
+$ git rev-parse --short=7 HEAD
+855d3ee
+$ $env:FREEFALL_WINDOWS_E2E = '1'
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+
+running 1 test
+
+thread 'drive_typing_readback_verifies_arrived_text_and_skips_passwords' (14136) panicked at windows\tests\e2e_windows.rs:1407:10:
+unchanged read-only EDIT must report a drop: "hid-events"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+drive_typing_readback_verifies_arrived_text_and_skips_passwords --- FAILED
+
+failures:
+
+failures:
+    drive_typing_readback_verifies_arrived_text_and_skips_passwords
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.79s
+
+error: test failed, to rerun pass `-p freefall-windows --test e2e_windows`
+[exit 101]
+
+BEFORE
+
+$ git rev-parse --short=7 HEAD
+e387696
+$ $env:FREEFALL_WINDOWS_E2E = '1'
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+
+running 1 test
+
+thread 'drive_typing_readback_verifies_arrived_text_and_skips_passwords' (19288) panicked at windows\tests\e2e_windows.rs:1400:23:
+partial arrival counts as a change: "input: typed text did not arrive in the focused field"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+drive_typing_readback_verifies_arrived_text_and_skips_passwords --- FAILED
+
+failures:
+
+failures:
+    drive_typing_readback_verifies_arrived_text_and_skips_passwords
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.98s
+
+error: test failed, to rerun pass `-p freefall-windows --test e2e_windows`
+[exit 101]
+
+AFTER
+
+$ git rev-parse --short=7 HEAD
+fb58b5f
+$ $env:FREEFALL_WINDOWS_E2E = '1'
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 4.45s
+
+[exit 0]
+
+DELIVERY
+
+$ git rev-parse --short=7 HEAD
+fb58b5f
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows --lib background::tests::verify_typed -- --show-output
+
+running 4 tests
+....
+successes:
+
+successes:
+    background::tests::verify_typed_accepts_changed_text_and_slow_threads
+    background::tests::verify_typed_catches_silent_drops_without_leaking_text
+    background::tests::verify_typed_never_panics_on_non_ascii_text
+    background::tests::verify_typed_waits_for_a_busy_ui_thread_before_failing
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 126 filtered out; finished in 0.01s
+
+[exit 0]
+
+SUITE
+
+$ git rev-parse --short=7 HEAD
+fb58b5f
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows --lib
+
+running 130 tests
+....................................................................................... 87/130
+...........................................
+test result: ok. 130 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s
+
+[exit 0]
+
+PACKAGES
+
+$ git rev-parse --short=7 HEAD
+fb58b5f
+$ rustup run 1.98.1 cargo test --locked --offline --quiet --manifest-path clients/Cargo.toml -p freefall-windows -p freefall-client-core --no-fail-fast
+
+running 89 tests
+....................................................................................... 87/89
+..
+test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.05s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.90s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.75s
+
+
+running 37 tests
+.....................................
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+
+running 130 tests
+....................................................................................... 87/130
+...........................................
+test result: ok. 130 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.67s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.52s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[exit 0]
+
+PYTHON
+
+$ git rev-parse --short=7 HEAD
+fb58b5f
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_type_chunks.py tests/test_windows_drive_type_pacing.py tests/test_windows_input.py tests/test_refused_step_windows.py tests/test_background_recovery.py tests/test_typed_text_not_stored.py tests/test_repeat_guard_retype.py tests/test_windows_control.py
+........................................................................ [ 56%]
+.......................................................                  [100%]
+127 passed in 35.75s
+[exit 0]
