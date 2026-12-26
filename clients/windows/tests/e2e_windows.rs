@@ -1221,6 +1221,20 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         String::from_utf16_lossy(&buf[..n.max(0) as usize])
     }
 
+    // SendInput queues the characters. The delivery check may return as
+    // soon as the field changes, before the final character has arrived.
+    fn assert_text(h: HWND, expected: &str) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let current = text_of(h);
+            if current == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "expected {expected:?}, got {current:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     win::init().unwrap();
     // SAFETY: plain read so the user's window can be restored when the test finishes.
     let prev_fg = unsafe { GetForegroundWindow() }.0 as isize;
@@ -1333,6 +1347,8 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(Duration::from_millis(20));
+        // SAFETY: a plain handle check before sending input to the fixture.
+        assert_eq!(unsafe { GetForegroundWindow() }, main, "fixture lost focus");
     };
 
     let me = std::process::id();
@@ -1343,7 +1359,7 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
     let mut b = win::backends(Some(target), false).unwrap();
     let type_text = |text: &str| [PlannedEvent::Unicode { text: text.into() }];
 
-    // 1. Editable Win32 EDIT (ValuePattern): exact arrival succeeds.
+    // 1. An editable Win32 EDIT receives the whole line.
     focus(edit_rw);
     assert_eq!(
         b.input
@@ -1351,10 +1367,9 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
             .unwrap(),
         "hid-events"
     );
-    assert_eq!(text_of(edit_rw), "hello 1234");
+    assert_text(edit_rw, "hello 1234");
 
-    // 1b. Editable Win32 EDIT (ValuePattern, selection unavailable): replacing
-    // selected text with itself is inconclusive rather than a false mismatch.
+    // 1b. Replacing a selection with the same text can leave the field unchanged.
     // SAFETY: valid child HWND and character indices.
     unsafe {
         SendMessageW(edit_rw, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(5)));
@@ -1364,10 +1379,10 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         b.input.post(&type_text("hello"), Mode::Drive, Some(target)).unwrap(),
         "hid-events"
     );
-    assert_eq!(text_of(edit_rw), "hello 1234");
+    assert_text(edit_rw, "hello 1234");
 
-    // 2. Partial drop (EDIT capped at 5 chars receives "12345" of "123456789"):
-    // SendInput accepts every record, and UIA readback catches the missing tail.
+    // 2. A length limit accepts only part of the line. The field changed,
+    // so do not report a drop and invite retyping the whole line.
     let empty_u16 = [0u16];
     // SAFETY: valid child HWND and NUL-terminated UTF-16 string.
     unsafe {
@@ -1380,21 +1395,17 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         SendMessageW(edit_rw, EM_LIMITTEXT, Some(WPARAM(5)), Some(LPARAM(0)));
     }
     focus(edit_rw);
-    let err = b
-        .input
-        .post(&type_text("123456789"), Mode::Drive, Some(target))
-        .unwrap_err();
-    assert!(err.contains("did not arrive"), "{err}");
-    assert!(!err.contains("123456789"), "error must not leak typed text: {err}");
-    assert_eq!(text_of(edit_rw), "12345");
+    let result = b.input.post(&type_text("123456789"), Mode::Drive, Some(target));
+    assert_text(edit_rw, "12345");
+    assert_eq!(result.expect("partial arrival counts as a change"), "hid-events");
 
     // 3. Read-only Win32 EDIT (ValuePattern): total drop is caught.
     focus(edit_ro);
     let err = b
         .input
         .post(&type_text("dropme"), Mode::Drive, Some(target))
-        .unwrap_err();
-    assert!(err.contains("did not arrive"), "{err}");
+        .expect_err("unchanged read-only EDIT must report a drop");
+    assert!(err.starts_with("type_not_delivered: "), "{err}");
     assert!(!err.contains("dropme") && !err.contains("fixed"), "{err}");
 
     // 4. Read-only password field: SendInput drops the keys, yet readback
@@ -1422,11 +1433,11 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         b.input.post(&type_text("XY"), Mode::Drive, Some(target)).unwrap(),
         "hid-events"
     );
-    assert_eq!(text_of(rich_rw), "abXYef");
+    assert_text(rich_rw, "abXYef");
 
     // 6. Read-only RichEdit (TextPattern): total drop is caught.
     focus(rich_ro);
     let err = b.input.post(&type_text("nope"), Mode::Drive, Some(target)).unwrap_err();
-    assert!(err.contains("did not arrive"), "{err}");
+    assert!(err.starts_with("type_not_delivered: "), "{err}");
     assert!(!err.contains("nope") && !err.contains("locked"), "{err}");
 }

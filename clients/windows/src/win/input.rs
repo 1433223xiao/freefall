@@ -328,14 +328,17 @@ enum TextSource {
 #[derive(Clone, Copy)]
 enum ReadbackTarget {
     Background(HWND, TargetBinding),
-    Drive(Option<TargetBinding>),
+    Drive {
+        binding: Option<TargetBinding>,
+        input_at_start: u64,
+    },
 }
 
 impl ReadbackTarget {
     fn allows(self, pid: u32) -> bool {
         let binding = match self {
             Self::Background(_, t) => Some(t),
-            Self::Drive(t) => t,
+            Self::Drive { binding, .. } => binding,
         };
         binding.is_none_or(|t| pid == t.pid && probe::start_time(pid) == Some(t.start_time))
     }
@@ -414,12 +417,44 @@ fn read_value_pattern(el: &IUIAutomationElement) -> Option<String> {
 }
 
 impl Readback {
+    // A partial or transformed line is evidence of delivery in either mode.
+    // Only report an unchanged field after its UI thread has had time to settle.
+    fn verify(&self, uia: &IUIAutomation, expected: &str) -> Result<(), String> {
+        background::verify_typed(
+            &self.before,
+            expected,
+            &mut || self.read_after(uia),
+            &mut || self.thread_answers(),
+            &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
+        )
+    }
+
     /// Whether the control's thread handles a message within
     /// `SETTLE_TIMEOUT_MS`: sent messages are handled when it next pumps,
     /// ahead of the keys still queued (`verify_typed`'s settle step).
     fn thread_answers(&self) -> bool {
-        let ReadbackTarget::Background(hwnd, _) = self.target else {
-            return false;
+        let hwnd = match self.target {
+            ReadbackTarget::Background(h, _) => h,
+            ReadbackTarget::Drive { .. } => {
+                // A focused UIA element may have no HWND of its own. Ask the
+                // window receiving keyboard input, only in the same process.
+                let mut gui = GUITHREADINFO {
+                    cbSize: size_of::<GUITHREADINFO>() as u32,
+                    ..Default::default()
+                };
+                // SAFETY: read-only queries of the foreground input queue and UIA element.
+                unsafe {
+                    if GetGUIThreadInfo(0, &mut gui).is_err() || gui.hwndFocus.0.is_null() {
+                        return false;
+                    }
+                    let pid = probe::pid_of(gui.hwndFocus);
+                    if pid == 0 || !self.target.allows(pid) || self.element.CurrentProcessId().ok() != Some(pid as i32)
+                    {
+                        return false;
+                    }
+                }
+                gui.hwndFocus
+            }
         };
         // SAFETY: WM_NULL does nothing; SMTO_ABORTIFHUNG gives up on a hung
         // thread at once. A zero result is a timeout or a dead window.
@@ -446,7 +481,11 @@ impl Readback {
                         return None;
                     }
                 }
-                ReadbackTarget::Drive(_) => {
+                ReadbackTarget::Drive { input_at_start, .. } => {
+                    let count = monitor::user_input_count();
+                    if count == u64::MAX || count != input_at_start {
+                        return None;
+                    }
                     let focused = uia.GetFocusedElement().ok()?;
                     if !uia.CompareElements(&self.element, &focused).ok()?.as_bool() {
                         return None;
@@ -514,7 +553,7 @@ impl WinInput {
                 }
                 unsafe { uia.ElementFromHandle(h) }.ok()?
             }
-            ReadbackTarget::Drive(_) => unsafe { uia.GetFocusedElement() }.ok()?,
+            ReadbackTarget::Drive { .. } => unsafe { uia.GetFocusedElement() }.ok()?,
         };
         let pid = unsafe { el.CurrentProcessId() }.ok()? as u32;
         if !target.allows(pid) {
@@ -644,13 +683,7 @@ impl WinInput {
             self.last_clicked = Some((target, h));
         }
         if let (Some(expected), Some(rb), Some(uia)) = (expected.as_deref(), readback, self.uia.as_ref()) {
-            background::verify_typed(
-                &rb.before,
-                expected,
-                &mut || rb.read_after(uia),
-                &mut || rb.thread_answers(),
-                &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
-            )?;
+            rb.verify(uia, expected)?;
         }
         Ok("pid-events")
     }
@@ -785,7 +818,10 @@ impl WinInput {
             // UIA can block. Guard the first character against a takeover or
             // window change during the snapshot, just like later characters.
             watch.check(&self.held)?;
-            let snapshot = self.begin_readback(ReadbackTarget::Drive(target));
+            let snapshot = self.begin_readback(ReadbackTarget::Drive {
+                binding: target,
+                input_at_start,
+            });
             watch.check(&self.held)?;
             snapshot
         } else {
@@ -808,23 +844,9 @@ impl WinInput {
         if keys::is_start_key(events) {
             self.start_key_at = Some(Instant::now());
         }
-        // Verify that the typed text actually landed in the focused field when
-        // UI Automation can read it (#939).
+        // Check for a silent drop in the same focused field (#939).
         if let (Some(expected), Some(rb), Some(uia)) = (expected.as_deref(), readback, self.uia.as_ref()) {
-            let started = Instant::now();
-            keys::verify_typed(
-                &rb.before,
-                expected,
-                &mut || {
-                    let count = user_input();
-                    if count == u64::MAX || count != input_at_start {
-                        return None;
-                    }
-                    rb.read_after(uia)
-                },
-                &mut || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
-            )?;
+            rb.verify(uia, expected)?;
         }
         Ok("hid-events")
     }
