@@ -91,6 +91,21 @@ fn the_brain_plans_ctrl_for_the_windows_client() {
 }
 
 #[test]
+fn startup_probe_reports_a_missing_model_key_before_any_task() {
+    for (provider, missing) in [("openrouter:test", true), ("fake:demo", false)] {
+        let Some((_b, url)) = brain(provider) else { return };
+        let out = Command::new(env!("CARGO_BIN_EXE_freefall-windows"))
+            .args(["--fake", "--brain", &url])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let visible = String::from_utf8(out.stdout).unwrap();
+        assert!(!visible.contains("no --text: connection check only"), "{visible}");
+        assert_eq!(visible.contains("OPENROUTER_API_KEY"), missing, "{visible}");
+    }
+}
+
+#[test]
 fn a_keyless_windows_install_can_still_run_instant_commands() {
     use freefall_client_core::consent::Gate;
 
@@ -107,14 +122,14 @@ fn a_keyless_windows_install_can_still_run_instant_commands() {
             consent: Some(Gate::new(
                 None,
                 false,
-                Box::new(move |_| Some(if allow { "yes" } else { "no" }.into())),
+                Box::new(move |_, _| Some(if allow { "yes" } else { "no" }.into())),
             )),
             ..RunHooks::fake()
         };
         let outcome = runner::run_with(freefall_windows::CLIENT_NAME, &args, backends, hooks);
         assert!(h.posted.borrow().is_empty());
         if outcome.is_err() {
-            assert_eq!(*h.grabs.borrow(), 0);
+            assert_eq!(*h.grabs.borrow(), 0, "unexpected capture for {text:?}");
             assert!(h.ax_reads.borrow().is_empty());
         } else {
             assert!(*h.grabs.borrow() > 0);
@@ -125,7 +140,7 @@ fn a_keyless_windows_install_can_still_run_instant_commands() {
     for text in ["hi", "open the settings and turn on dark mode", "reload"] {
         let err = request(text, None, true).unwrap_err();
         assert!(
-            err.contains("No key for OpenRouter.") && err.contains("OPENROUTER_API_KEY"),
+            err.contains("Missing model key.") && err.contains("OPENROUTER_API_KEY"),
             "{err}"
         );
     }
