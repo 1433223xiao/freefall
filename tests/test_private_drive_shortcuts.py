@@ -192,15 +192,13 @@ def test_linux_system_shortcuts_are_refused(line):
         ("macos", 'type " "', ("cmd",)),
         ("macos", "press cmd+fn+space", ()),
         ("macos", "press space", ("globe", "cmd")),
+        ("macos", "press f2", ("control", "fn")),
+        ("macos", "press f2", ("control", "shift")),
+        ("macos", "press f5", ("cmd", "shift")),
         ("macos", "press tab", ("cmd",)),
         ("macos", 'type "\t"', ("cmd",)),
         ("macos", "press cmd+option+escape", ()),
         ("macos", "press escape", ("cmd", "option")),
-        ("macos", "press q", ("control", "cmd")),
-        ("macos", 'type "q"', ("control", "cmd")),
-        ("macos", "press q", ("cmd", "shift")),
-        ("macos", "press d", ("cmd", "option")),
-        ("macos", "press f2", ("control", "fn")),
         # Windows / Linux split chords
         ("windows", "press tab", ("option",)),
         ("windows", "hold tab", ("rightoption",)),
@@ -223,8 +221,6 @@ def test_split_and_held_shortcuts_are_refused(platform, line, held):
         ("macos", "hold cmd", ()),
         ("macos", "hold shift", ("cmd",)),
         ("macos", "press cmd+shift+space", ()),
-        ("macos", "press f2", ("control", "shift")),
-        ("macos", "press f5", ("cmd", "shift")),
         ("macos", "press c", ("cmd",)),
         ("macos", 'type "3"', ("shift",)),
         ("macos", 'type "cmd+shift+3"', ()),
@@ -392,3 +388,100 @@ def test_direct_act_refuses_split_private_drive_shortcut_and_releases_cmd(monkey
             assert any('type "Terminal" (skipped: an earlier line was refused)' in line for line in out)
 
     asyncio.run(run())
+
+
+# The chord lists main already had (SESSION_COMBOS_MACOS, SYSTEM_COMBOS_MACOS,
+# the macOS screenshot chords with and without control): each one still
+# refused in one press, and split across hold lines with its last key pressed
+# or typed. The lists are the brain's own, not a copy.
+def _main_chords():
+    from freefall.brain.loop import GLOBAL_COMBOS, SCREENSHOT_COMBOS
+
+    out = [(os_name, c) for os_name, combos in GLOBAL_COMBOS.items() for c in combos]
+    out += [(os_name, c) for os_name, combos in SCREENSHOT_COMBOS.items() for c in combos]
+    out += [("macos", {"cmd", "shift", "control", k}) for k in "345"]
+    return out
+
+
+MODS = ("control", "cmd", "option", "shift")
+
+
+@pytest.mark.parametrize("platform, chord", _main_chords())
+def test_every_listed_chord_is_refused_whole_and_split(platform, chord):
+    from freefall.brain.loop import EXACT_COMBOS
+
+    mods = [k for k in MODS if k in chord]
+    main = [k for k in chord if k not in MODS]
+    keys = "+".join(mods + main)
+    assert private_drive_shortcut(press(keys), platform), keys
+    if not main:
+        return
+    split = parse_line(f"press {main[0]}", width=100, height=100)
+    assert private_drive_shortcut(split, platform, held=mods), (mods, main)
+    if (platform, chord) not in [(p, c) for p, cs in EXACT_COMBOS.items() for c in cs]:
+        assert private_drive_shortcut(press("fn+" + keys), platform), keys
+
+
+def test_exact_entries_are_entries_of_the_one_list():
+    from freefall.brain.loop import EXACT_COMBOS, GLOBAL_COMBOS
+
+    for os_name, exact in EXACT_COMBOS.items():
+        for c in exact:
+            assert c in GLOBAL_COMBOS[os_name], (os_name, c)
+
+
+@pytest.mark.parametrize(
+    "held, line",
+    [
+        (("control", "cmd"), "press q"),
+        (("control", "cmd"), 'type "q"'),
+        (("cmd", "option"), "press escape"),
+        (("cmd", "shift"), "hold q"),
+    ],
+)
+def test_split_lock_and_force_quit_chords_are_refused(held, line):
+    cmd = parse_line(line, width=100, height=100)
+    assert global_shortcut(cmd, "macos", held=held), (held, line)
+
+
+@pytest.mark.parametrize("mode", ["private_drive", "background"])
+def test_split_lock_chord_never_reaches_the_client_and_the_next_turn_runs(monkeypatch, mode):
+    as_brain_host(monkeypatch, "macos")
+    brain, provider, backend, _ = make(
+        ['hold control\nhold cmd\npress q\ndone "locked"\n', 'press space\ndone "ok"\n'],
+        platform="macos",
+        app_client=True,
+        app_response_timeout_s=0.05,
+        early_done_threshold=None,
+        **{mode: True},
+    )
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("lock the screen"))
+    downs = [e.key for e in backend.posted if e.kind == "key_down"]
+    ups = [e.key for e in backend.posted if e.kind == "key_up"]
+    assert "q" not in downs
+    assert {"control", "cmd"} <= set(ups)
+    # The released modifiers are not counted as held: space alone runs.
+    assert downs[-1] == "space"
+    assert brain.gate.held == set()
+    assert result.turns == 2
+    assert "press q refused" in provider.calls[1]["messages"][1].content
+
+
+def test_refused_hold_win_does_not_leave_win_counted_as_held(monkeypatch):
+    as_brain_host(monkeypatch, "windows")
+    brain, provider, backend, _ = make(
+        ['hold win\npress r\ndone "run box"\n', 'press a\ndone "ok"\n'],
+        platform="windows",
+        app_client=True,
+        app_response_timeout_s=0.05,
+        early_done_threshold=None,
+        background=True,
+    )
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("open the run box"))
+    downs = [e.key for e in backend.posted if e.kind == "key_down"]
+    assert "cmd" not in downs and "r" not in downs
+    assert downs == ["a"]
+    assert brain.gate.held == set()
+    assert result.turns == 2
