@@ -61,7 +61,7 @@ import Testing
         var frames = [CapturedFrame]()
         var logs = [String](), errors = [String]()
         let capture = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
-        capture.onLog = { logs.append($0) }
+        capture.onLog = { logs.append($0.text) }
         capture.onError = { errors.append($0) }
         var verdict = SecureFieldMask.Verdict.hold(.noBounds)
         capture.secureFields = { _ in verdict }
@@ -79,6 +79,20 @@ import Testing
         let frame = try #require(frames.first)
         #expect(MaskTests.luma(frame.jpeg).px[20 * 160 + 60] < 10)
         #expect(logs.last == "frames resumed: password fields can be hidden again")
+    }
+
+    /// Public #1582, #1595: on macOS 27.0 to 27.2 the switch is under Device
+    /// Control and Data Access, so the held-frames message says so.
+    @Test func noAccessMessageNamesThePageOfThisMacOS() {
+        func v(_ major: Int, _ minor: Int) -> OperatingSystemVersion {
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
+        }
+        #expect(ScreenCapturer.accessibilityMessage(page: ControlPermission.page(v(27, 2)))
+            .hasSuffix("System Settings > Privacy & Security > Device Control and Data Access."))
+        #expect(ScreenCapturer.accessibilityMessage(page: ControlPermission.page(v(26, 6)))
+            == "Freefall needs Accessibility access to hide password fields, so no screen is sent until it is "
+            + "allowed in System Settings > Privacy & Security > Accessibility.")
+        #expect(ScreenCapturer.needsAccessibility == ScreenCapturer.accessibilityMessage(page: ControlPermission.page()))
     }
 
     // MARK: The focused element: every error class
@@ -154,6 +168,46 @@ import Testing
         m.focused = focused
         m.scan = { pid in box.scans += 1; return .init(rects: pid == 42 ? [CGRect(x: 10, y: 10, width: 5, height: 5)] : []) }
         return (m, box)
+    }
+
+    /// Public #1280: our own windows are scanned on main (a worker walking our
+    /// SwiftUI children could wait for main while holding the Accessibility
+    /// lock the next focus check needs), in both capture modes. The focused
+    /// field is masked on every frame meanwhile; other apps stay in the background.
+    @Test func ownWindowsAreScannedOnMainInBothCaptureModes() async {
+        let pid = getpid()
+        let other = CGRect(x: 50, y: 90, width: 80, height: 20)
+        for scope in [SecureFieldMask.Scope.screen(front: pid), .app(pid)] {
+            let (m, box) = mask { _ in .secure(Self.secureField) }
+            m.scan = { target in
+                #expect(target == pid)
+                #expect(Thread.isMainThread)
+                return .init(rects: [other])
+            }
+            let first = await Task.detached { m.verdict(scope) }.value
+            #expect(first == .mask([Self.secureField]))
+            // Wait behind the queued refresh without guessing how long it takes.
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+            #expect(box.queued.isEmpty)
+            #expect(m.verdict(scope) == .mask([Self.secureField, other]))
+            // A different process keeps its background scan and its own mask.
+            #expect(m.verdict(.app(pid + 1)) == .mask([Self.secureField]))
+            #expect(box.queued.count == 1)
+        }
+    }
+
+    /// The holds do not change for our own app: no Accessibility, or a focus
+    /// that cannot be checked, still holds the frame before any scan.
+    @Test func ownWindowsStillHoldWhenFocusIsUnknown() {
+        let pid = getpid()
+        let (m, box) = mask { _ in .unknown }
+        m.scan = { _ in Issue.record("no scan before a hold"); return .init(rects: []) }
+        #expect(m.verdict(.app(pid)) == .hold(.focusedUnknown))
+        box.trusted = false
+        let (n, nbox) = mask { _ in .none }
+        nbox.trusted = false
+        #expect(n.verdict(.screen(front: pid)) == .hold(.noAccess))
+        #expect(box.queued.isEmpty && nbox.queued.isEmpty)
     }
 
     @Test func theFocusedFieldIsMaskedOnEveryFrameAndTheScanIsCached() {
@@ -257,7 +311,7 @@ import Testing
         let (m, box) = mask { _ in .none }
         m.scan = { _ in .init(rects: [], capped: true) }
         var logs: [String] = []
-        m.onLog = { logs.append($0) }
+        m.onLog = { logs.append($0.text) }
         _ = m.verdict(.screen(front: 42))
         box.queued.removeFirst()()
         box.t = 1
