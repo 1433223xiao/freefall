@@ -889,13 +889,6 @@ mod tests {
         // Dangerous shell text wins over an agent that only asks.
         assert_eq!(check("freefall run --live --text hi; rm -rf ~"), shell);
 
-        // A continued line can change the verdict of a live agent command.
-        assert_eq!(
-            check("freefall run --live --text hi"),
-            (Action::Confirm, "starts another Freefall agent".to_string())
-        );
-        assert_eq!(check("freefall run --live --text hi; su\\\r\ndo ls"), shell);
-
         // Checks off: refused, also with confirmations off.
         let off = typed("freefall run --live --yes-live --text hi");
         let v = mac.rule_check(&off, &[]).unwrap();
@@ -916,6 +909,29 @@ mod tests {
         assert_eq!(
             (v.action, v.reason.as_str()),
             (Action::Allow, "starts another Freefall agent (confirmations off)")
+        );
+    }
+
+    #[test]
+    fn continued_shell_text_takes_precedence_over_agent_confirmation() {
+        let mac = Rules::new(Platform::Macos);
+        let check = |text: &str| {
+            let cmd = Command {
+                verb: "type".into(),
+                text: Some(text.into()),
+                ..Command::default()
+            };
+            mac.rule_check(&cmd, &[])
+        };
+
+        let agent = "freefall run --live --text hi";
+        assert_eq!(
+            check(agent),
+            Some(Verdict::new(Action::Confirm, "starts another Freefall agent"))
+        );
+        assert_eq!(
+            check(&format!("{agent}; su\\\r\ndo ls")),
+            Some(Verdict::new(Action::Deny, "dangerous shell text"))
         );
     }
 
