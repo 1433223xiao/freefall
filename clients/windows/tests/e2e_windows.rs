@@ -1169,7 +1169,9 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
     if !enabled() {
         return;
     }
+    use freefall_client_core::backend::TypedCheck;
     use freefall_client_core::plan::PlannedEvent;
+    use freefall_windows::background::unverified;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
@@ -1380,6 +1382,10 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         "hid-events"
     );
     assert_text(edit_rw, "hello 1234");
+    assert_eq!(
+        b.input.take_typed_check(),
+        Some(TypedCheck::Unverified(unverified::UNCHANGED))
+    );
 
     // 2. A length limit accepts only part of the line. The field changed,
     // so do not report a drop and invite retyping the whole line.
@@ -1398,6 +1404,10 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
     let result = b.input.post(&type_text("123456789"), Mode::Drive, Some(target));
     assert_text(edit_rw, "12345");
     assert_eq!(result.expect("partial arrival counts as a change"), "hid-events");
+    assert_eq!(
+        b.input.take_typed_check(),
+        Some(TypedCheck::Unverified(unverified::TEXT_DIFFERS))
+    );
 
     // 3. Read-only Win32 EDIT (ValuePattern): total drop is caught.
     focus(edit_ro);
@@ -1415,6 +1425,7 @@ fn drive_typing_readback_verifies_arrived_text_and_skips_passwords() {
         b.input.post(&type_text("ab"), Mode::Drive, Some(target)).unwrap(),
         "hid-events"
     );
+    assert_eq!(b.input.take_typed_check(), None);
 
     // 5. RichEdit (TextPattern): replacing a selected range succeeds.
     let seed: Vec<u16> = "abcdef".encode_utf16().chain(Some(0)).collect();
