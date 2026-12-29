@@ -1,0 +1,42 @@
+Freefall #1066 | Windows folder path and blank input
+Windows 11 | local dry run | 2026-12-30 (UTC+8)
+main    97f98bf46f8c0a16b076d06df7ee9cda64954deb
+PR      b17eeb8fbbf45051b882cc90cc03318fbd8fe09f
+
+Each run stages the corresponding freefall.cmd with CRLF in a fresh Program Files layout.
+
+The Windows ConPTY driver waits for the launcher prompt before sending each line and Enter.
+A native Rust forwarder passes the incoming arguments to the same main-built Windows client on both runs. It adds the loopback --brain endpoint, --fake for task calls and a 5-second client timeout.
+The real Session.receive handler is observed at input.text.append before it processes the event.
+The preview uses clients/scripts/fake_brain.py with synthetic tasks. The client never accesses the folder or sends real input.
+
+Input
+1. Prepare an index of the reports in C:\Team Files\Reports\
+2. Three spaces followed by Enter
+3. List pending follow-ups.
+
+Before | main 97f98bf
+The final character reached the brain as a double quote (U+0022). The blank line started the client and produced "--text needs a non-empty request" (exit 2).
+  Message 1 (57 characters)  Prepare an index of the reports in C:\Team Files\Reports"
+  Message 2 (24 characters)  List pending follow-ups.
+  Client calls and exit codes, in order   --fake 0, --text 0, --text 2, --text 0
+
+After | PR b17eeb8
+The path ended in a backslash (U+005C). The blank line did not start a client.
+  Message 1 (57 characters)  Prepare an index of the reports in C:\Team Files\Reports\
+  Message 2 (24 characters)  List pending follow-ups.
+  Client calls and exit codes, in order   --fake 0, --text 0, --text 0
+
+The final short task arrived intact on both. The --fake call is the startup probe.
+
+PR checks | focused test rerun separately, also included in suite
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_windows_msi_installer.py::test_the_launcher_preserves_trailing_backslashes_and_skips_blank_tasks
+1 passed in 2.95s
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_windows_msi_installer.py tests/test_windows_msi.py tests/test_windows_msi_python.py tests/test_check_msi.py tests/test_owner_token.py tests/test_msi_paths.py tests/test_msi_rustflags.py tests/test_msi_wix.py
+82 passed in 69.19s (0:01:09)
+$ python -m ruff check --no-cache tests/test_windows_msi_installer.py
+All checks passed!
+$ python -m ruff format --check --no-cache tests/test_windows_msi_installer.py
+1 file already formatted
+$ git diff --check 97f98bf46f8c0a16b076d06df7ee9cda64954deb...HEAD
+Exit 0
