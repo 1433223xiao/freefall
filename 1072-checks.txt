@@ -1,0 +1,67 @@
+Freefall  /  Windows 11  /  PR #1072  /  2026-12-29
+Windows client session and real local form
+
+The local driver focuses one native field at a time and sends a scripted type command over an in-memory transport to the Windows client. Each command uses a fresh private Drive session with a real window capture, PID and process start-time binding, and real SendInput. Only the dispatch form was recorded. No online model or remote service. The form checks the resulting text separately.
+
+Field 0   Delivery note   type "Leave at reception"
+Field 1   Route (max 5)   type "NORTH-207"
+Field 2   Locked field    type "QK-748" over "QK-321"
+
+Main 97f98bf   /   client results and the resulting field values
+{"at":1.3759539,"cmd_id":"edit1","observed":{"via":"hid-events"},"ok":true}
+field=0 value=Leave at reception
+{"at":1.1623172,"cmd_id":"edit1","observed":{"via":"hid-events"},"ok":true}
+field=1 value=NORTH
+{"at":1.0874924,"cmd_id":"edit1","observed":{"via":"hid-events"},"ok":true}
+field=2 value=QK-321
+
+PR 65cec8f   /   same commands and controls after reset
+{"at":0.8042963,"cmd_id":"edit1","observed":{"verified":true,"via":"hid-events"},"ok":true}
+field=0 value=Leave at reception
+{"at":1.2055805,"cmd_id":"edit1","observed":{"unverified":"text_differs","verified":false,"via":"hid-events"},"ok":true}
+field=1 value=NORTH
+{"at":2.9655122,"cmd_id":"edit1","error":"type_not_delivered: the target control's text did not change; look at a new screenshot before typing it again","ok":false}
+field=2 value=QK-321
+
+Live opt-in regression on the PR (PowerShell)
+$env:FREEFALL_WINDOWS_E2E = '1'
+cargo test --offline --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- --exact drive_typing_readback_verifies_arrived_text_and_skips_passwords --test-threads=1 --nocapture
+running 1 test
+test drive_typing_readback_verifies_arrived_text_and_skips_passwords ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 4.86s
+$env:FREEFALL_WINDOWS_E2E = $null
+
+Other checks on the PR (the Windows desktop opt-in was off)
+
+cargo fmt --manifest-path clients/Cargo.toml --all -- --check
+exit 0
+
+cargo clippy --manifest-path clients/Cargo.toml --offline --locked -p freefall-client-core -p freefall-windows --all-targets -j 3 -- -D warnings
+exit 0
+
+cargo test --manifest-path clients/Cargo.toml --offline --locked -p freefall-client-core -p freefall-windows --no-fail-fast -j 3
+test result: ok. 111 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.11s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.95s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.90s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.32s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s
+test result: ok. 148 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.96s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.45s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.79s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+exit 0
+
+python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_type_chunks.py tests/test_windows_drive_type_pacing.py tests/test_windows_input.py tests/test_refused_step_windows.py tests/test_background_recovery.py tests/test_typed_text_not_stored.py tests/test_repeat_guard_retype.py tests/test_windows_control.py
+127 passed in 56.31s
+exit 0
+
+The two Rust packages reported 345 passes. This includes 10 desktop tests that return early by default. Only the single opt-in test named above ran with real input enabled.
