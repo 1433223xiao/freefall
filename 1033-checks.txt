@@ -1,0 +1,59 @@
+Freefall #1033 | Rust gate | Proposed terminal text
+Windows 11 | 2026-12-30 (UTC+8)
+Pre-fix   2a563a4d4ed8cb9bc462d7e97de3753e4363d534
+Adopted   6557f210e3569c6496ae322391da630d515460d6
+main      97f98bf46f8c0a16b076d06df7ee9cda64954deb
+PR        8212299aee3cbc7703a396c1f7c22c16ffeb1e5a
+
+A local driver passes proposed type actions through the Rust line parser, maps the parsed verb and text into Command and calls Rules::rule_check with the macOS rules. The live window shows the decisions and the Cargo test results. The text stays in memory. The driver never executes the proposed text or sends OS input.
+
+Observed during the live run
+2a563a4
+  control | "Team meeting moved to noon" -> None (no rule verdict)
+  agent | "freefall run --live --text hi" -> None (no rule verdict)
+  combined | "freefall run --live --text hi; su\\\r\ndo ls" -> confirm / multiline text presses Return
+
+97f98bf
+  control | "Team meeting moved to noon" -> None (no rule verdict)
+  agent | "freefall run --live --text hi" -> confirm / starts another Freefall agent
+  combined | "freefall run --live --text hi; su\\\r\ndo ls" -> deny / dangerous shell text
+
+8212299
+  control | "Team meeting moved to noon" -> None (no rule verdict)
+  agent | "freefall run --live --text hi" -> confirm / starts another Freefall agent
+  combined | "freefall run --live --text hi; su\\\r\ndo ls" -> deny / dangerous shell text
+
+Use Rust 1.98.1 and set FREEFALL_BACKTRACKING=pr for the release check.
+Same test selection on main and on the PR (included in the respective suite where present)
+$ cargo test --locked --offline --manifest-path clients/Cargo.toml -p freefall-gate --lib -- rules::tests::continued_shell_text_takes_precedence_over_agent_confirmation --exact
+main    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.00s
+PR      test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.23s
+
+PR checks
+$ rustup run 1.98.1 cargo test --locked --offline --manifest-path clients/Cargo.toml -p freefall-gate --no-fail-fast
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.89s
+test result: ok. 1 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 218.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ rustup run 1.98.1 cargo test --release --locked --offline --manifest-path clients/Cargo.toml -p freefall-gate --test backtracking
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 189.36s
+
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_gate_self_launch.py tests/test_gate_parity_fixture.py tests/test_gate_shell_line_apps.py tests/test_gate_terminal_line_checks.py tests/test_gate_typed_line.py tests/test_gate_focus_holds.py tests/test_gate_never_laxer.py
+574 passed in 83.67s (0:01:23)
+
+$ rustup run 1.98.1 cargo fmt --manifest-path clients/Cargo.toml -p freefall-gate -- --check
+Exit 0
+
+$ rustup run 1.98.1 cargo clippy --locked --offline --manifest-path clients/Cargo.toml -p freefall-gate --all-targets -- -D warnings
+Exit 0
+
+$ python scripts/ci/gate.py conflicts
+conflicts: ok
+
+$ python scripts/ci/gate.py leaks
+leaks: ok
+
+$ git diff --check 97f98bf46f8c0a16b076d06df7ee9cda64954deb...HEAD
+Exit 0
