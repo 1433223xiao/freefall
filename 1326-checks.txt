@@ -1,0 +1,43 @@
+Freefall #1326 | One long handoff note per Enter
+Windows 11 | local dry run | 2026-12-30 (UTC+8)
+main    97f98bf46f8c0a16b076d06df7ee9cda64954deb
+PR      830b6968ec6df07f4a6bb627bd5ed4fe759e8431
+
+Each run stages the corresponding freefall.cmd with CRLF in a fresh Program Files layout.
+The PR uses the windows_launcher module from its checkout with an isolated Python environment.
+The Windows ConPTY driver waits for the launcher prompt before sending each line and Enter.
+A native Rust forwarder passes the incoming arguments to the same main-built Windows client on both runs. It adds the loopback --brain endpoint, --fake for task calls and a 5-second client timeout.
+The real Session.receive handler is observed at input.text.append before it processes the event.
+The preview uses clients/scripts/fake_brain.py with synthetic tasks. The dry run sends no OS input.
+
+Input
+1. Summarize this shift handoff in three bullet points. Order 001: packed, awaiting dispatch from warehouse 2. Order 002: packed, awaiting dispatch from warehouse 3. Order 003: packed, awaiting dispatch from warehouse 4. Order 004: packed, awaiting dispatch from warehouse 5. Order 005: packed, awaiting dispatch from warehouse 6. Order 006: packed, awaiting dispatch from warehouse 1. Order 007: packed, awaiting dispatch from warehouse 2. Order 008: packed, awaiting dispatch from warehouse 3. Order 009: packed, awaiting dispatch from warehouse 4. Order 010: packed, awaiting dispatch from warehouse 5. Order 011: packed, awaiting dispatch from warehouse 6. Order 012: packed, awaiting dispatch from warehouse 1. Order 013: packed, awaiting dispatch from warehouse 2. Order 014: packed, awaiting dispatch from warehouse 3. Order 015: packed, awaiting dispatch from warehouse 4. Order 016: packed, awaiting dispatch from warehouse 5. Order 017: packed, awaiting dispatch from warehouse 6. Order 018: packed, awaiting dispatch from warehouse 1. Order 019: packed, awaiting dispatch from warehouse 2. Order 020: packed, awaiting dispatch from warehouse 3. Order 021: packed, awaiting dispatch from warehouse 4. Order 022: packed, awaiting dispatch from warehouse 5. Order 023: packed, awaiting dispatch from warehouse 6. End of shift. Reference FF-742.
+2. List pending follow-ups.
+
+Before | main 97f98bf
+The handoff was split into two tasks of 1023 and 326 characters. The first task lost the final reference.
+  Message 1 (1023 characters)  Summarize this shift handoff in three bullet points. Order 001: packed, awaiting dispatch from warehouse 2. Order 002: packed, awaiting dispatch from warehouse 3. Order 003: packed, awaiting dispatch from warehouse 4. Order 004: packed, awaiting dispatch from warehouse 5. Order 005: packed, awaiting dispatch from warehouse 6. Order 006: packed, awaiting dispatch from warehouse 1. Order 007: packed, awaiting dispatch from warehouse 2. Order 008: packed, awaiting dispatch from warehouse 3. Order 009: packed, awaiting dispatch from warehouse 4. Order 010: packed, awaiting dispatch from warehouse 5. Order 011: packed, awaiting dispatch from warehouse 6. Order 012: packed, awaiting dispatch from warehouse 1. Order 013: packed, awaiting dispatch from warehouse 2. Order 014: packed, awaiting dispatch from warehouse 3. Order 015: packed, awaiting dispatch from warehouse 4. Order 016: packed, awaiting dispatch from warehouse 5. Order 017: packed, awaiting dispatch from warehouse 6. Order 018: packed, awaiting dispatc
+  Message 2 (326 characters)  h from warehouse 1. Order 019: packed, awaiting dispatch from warehouse 2. Order 020: packed, awaiting dispatch from warehouse 3. Order 021: packed, awaiting dispatch from warehouse 4. Order 022: packed, awaiting dispatch from warehouse 5. Order 023: packed, awaiting dispatch from warehouse 6. End of shift. Reference FF-742.
+  Message 3 (24 characters)  List pending follow-ups.
+  Client calls and exit codes, in order   --fake 0, --text 0, --text 0, --text 0
+
+After | PR 830b696
+The brain received a single 1349-character handoff, including FF-742. The full payload matches the input.
+  Message 1 (1349 characters)  Summarize this shift handoff in three bullet points. Order 001: packed, awaiting dispatch from warehouse 2. Order 002: packed, awaiting dispatch from warehouse 3. Order 003: packed, awaiting dispatch from warehouse 4. Order 004: packed, awaiting dispatch from warehouse 5. Order 005: packed, awaiting dispatch from warehouse 6. Order 006: packed, awaiting dispatch from warehouse 1. Order 007: packed, awaiting dispatch from warehouse 2. Order 008: packed, awaiting dispatch from warehouse 3. Order 009: packed, awaiting dispatch from warehouse 4. Order 010: packed, awaiting dispatch from warehouse 5. Order 011: packed, awaiting dispatch from warehouse 6. Order 012: packed, awaiting dispatch from warehouse 1. Order 013: packed, awaiting dispatch from warehouse 2. Order 014: packed, awaiting dispatch from warehouse 3. Order 015: packed, awaiting dispatch from warehouse 4. Order 016: packed, awaiting dispatch from warehouse 5. Order 017: packed, awaiting dispatch from warehouse 6. Order 018: packed, awaiting dispatch from warehouse 1. Order 019: packed, awaiting dispatch from warehouse 2. Order 020: packed, awaiting dispatch from warehouse 3. Order 021: packed, awaiting dispatch from warehouse 4. Order 022: packed, awaiting dispatch from warehouse 5. Order 023: packed, awaiting dispatch from warehouse 6. End of shift. Reference FF-742.
+  Message 2 (24 characters)  List pending follow-ups.
+  Client calls and exit codes, in order   --fake 0, --text 0, --text 0
+
+The final short task arrived intact on both. The --fake call is the startup probe.
+
+PR checks | focused test rerun separately, also included in suite
+Use an environment with this checkout installed for python -I. An initial run against the main environment missed the PR-only module. A new environment needed the Windows dependency paths as well. The full suite below passed after correcting the environment, without changing code.
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_windows_msi_installer.py::test_freefall_cmd_reads_long_console_lines_without_splitting
+1 passed in 4.48s
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_windows_msi_installer.py tests/test_windows_msi.py tests/test_windows_msi_python.py tests/test_check_msi.py tests/test_owner_token.py tests/test_msi_paths.py tests/test_msi_rustflags.py tests/test_msi_wix.py
+84 passed in 55.31s
+$ python -m ruff check --no-cache tests/test_windows_msi_installer.py src/freefall/windows_launcher.py
+All checks passed!
+$ python -m ruff format --check --no-cache tests/test_windows_msi_installer.py src/freefall/windows_launcher.py
+2 files already formatted
+$ git diff --check 97f98bf46f8c0a16b076d06df7ee9cda64954deb...HEAD
+Exit 0
