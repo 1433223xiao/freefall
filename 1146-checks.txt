@@ -1,0 +1,52 @@
+Freefall #1146 | Private Drive | Editing a draft with held modifiers
+Windows 11 | 2026-12-30 (UTC+8)
+Pre-fix   5b2430cd1ff8417cf43e6cdbc0bb0ecd66b7436e
+Adopted   1e96f8e3fd37cbd893acb30496cf7482126d19d5
+main      97f98bf46f8c0a16b076d06df7ee9cda64954deb
+PR        45ca31f1f3df7412db3d6e94061bc8f61fa62712
+
+The recording follows a Private Drive edit through Session.call("act"), WireSink and a loopback WebSocket client that acknowledges each command. It uses the macOS test profile on Windows with a synthetic app and a fake decider. No real keyboard events or native macOS UI are involved.
+
+Observed during the live run
+5b2430c
+  Requested: hold control, hold shift, press f2, type "Draft"
+  On wire: hold control, hold shift, press f2, type "Draft"
+  Server: hold control (ok) | hold shift (ok) | press f2 (ok) | type "Draft" (ok)
+  Held keys: []
+  Next batch: press a (ok)
+
+97f98bf
+  Requested: hold control, hold shift, press f2, type "Draft"
+  On wire: hold control, hold shift, release control, release shift
+  Server: hold control (ok) | hold shift (ok) | press f2 (refused: private mode) | release control (ok) | release shift (ok) | type "Draft" (skipped: an earlier line was refused)
+  Held keys: []
+  Next batch: press a (ok)
+
+45ca31f
+  Requested: hold control, hold shift, press f2, type "Draft"
+  On wire: hold control, hold shift, release control, release shift
+  Server: hold control (ok) | hold shift (ok) | press f2 (refused: private mode) | release control (ok) | release shift (ok) | type "Draft" (skipped: an earlier line was refused)
+  Held keys: []
+  Next batch: press a (ok)
+
+Client inputs and acknowledgements are synthetic.
+Same test selection on main and on the PR (included in the respective suite where present)
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_private_drive_shortcuts.py::test_split_and_held_shortcuts_are_refused
+main    23 passed in 2.60s
+PR      27 passed in 2.23s
+
+PR checks
+$ python -m pytest -p no:cacheprovider -o addopts= -q --tb=short -rs tests/test_private_drive_shortcuts.py tests/test_brain.py tests/test_reported_held_sync.py tests/test_direct_act_confirm.py tests/test_drive_signature_and_stroke_limit.py tests/test_refused_step_windows.py tests/test_windows_input.py tests/test_gate_focus_holds.py
+366 passed in 43.36s
+
+$ python -m ruff check --no-cache tests/test_private_drive_shortcuts.py src/freefall/brain/loop.py
+All checks passed!
+
+$ python -m ruff format --check --no-cache tests/test_private_drive_shortcuts.py src/freefall/brain/loop.py
+2 files already formatted
+
+$ python scripts/ci/gate.py conflicts
+conflicts: ok
+
+$ git diff --check 97f98bf46f8c0a16b076d06df7ee9cda64954deb...HEAD
+Exit 0
